@@ -27,6 +27,8 @@ final class DestructiveMariadb
         'settings',
         'users',
         'schema_migrations',
+        'update_runs',
+        'update_checks',
     ];
 
     /**

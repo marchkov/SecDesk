@@ -85,7 +85,7 @@ final class UpdateCoreTest extends TestCase
         );
 
         $out = $this->harness->root() . '/storage/updates/test-bundle';
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.3');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
         UpdateBundleFactory::writePublicKey($config['update']['public_key_path'], $bundle['public']);
 
         $import = new OfflinePackageProvider($this->harness->root() . '/storage/updates/import');
@@ -113,7 +113,7 @@ final class UpdateCoreTest extends TestCase
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
         $out = $this->harness->root() . '/storage/updates/online-bundle';
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.3');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
         $config['update'] = [
@@ -190,7 +190,7 @@ final class UpdateCoreTest extends TestCase
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
         $out = $this->harness->root() . '/storage/updates/bad-sig';
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.3');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
         // Wrong public key
         $other = \sodium_crypto_sign_keypair();
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
@@ -212,7 +212,7 @@ final class UpdateCoreTest extends TestCase
     {
         $installed = $this->harness->installSqlite('HashAdmin', 'HashAdminPassword1!');
         $out = $this->harness->root() . '/storage/updates/bad-hash';
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.3');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
         // Tamper package after signing
@@ -287,7 +287,7 @@ final class UpdateCoreTest extends TestCase
     {
         $out = $this->harness->root() . '/storage/updates/down';
         // Build older-looking version against current tree still works as artifact
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.1');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.1');
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
         $verifier = PackageVerifier::loadPublicKeyFromFile($pub);
@@ -343,7 +343,7 @@ final class UpdateCoreTest extends TestCase
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
         $out = $this->harness->root() . '/storage/updates/rb';
-        $bundle = UpdateBundleFactory::build($this->harness->root(), $out, '0.1.0-alpha.3');
+        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
         $config['update'] = ['channel' => 'alpha', 'public_key_path' => $pub];
