@@ -125,8 +125,12 @@ final class UpdateCoreTest extends TestCase
         @chmod($this->harness->root() . '/config', 0755);
         @chmod($this->harness->root() . '/config/config.php', 0644);
         @chmod($this->harness->root() . '/app', 0755);
+        @chmod($this->harness->root() . '/app/Application.php', 0644);
+        @chmod($this->harness->root() . '/public', 0755);
+        @chmod($this->harness->root() . '/public/index.php', 0644);
         @chmod($this->harness->root() . '/vendor', 0755);
         @chmod($this->harness->root() . '/vendor/autoload.php', 0644);
+        @chmod($this->harness->root() . '/storage', 0777);
     }
 
     /**

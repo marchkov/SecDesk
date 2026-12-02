@@ -59,7 +59,8 @@ foreach (['app/Application.php', 'public/index.php', 'config/config.php'] as $re
     $path = $root . '/' . $relative;
     $lint = [];
     $code = 0;
-    exec(escapeshellarg(PHP_BINARY) . ' -l ' . escapeshellarg($path) . ' 2>&1', $lint, $code);
+    // Prefer PATH php under sudo -u runtime (PHP_BINARY may be unreadable to that user).
+    exec('php -l ' . escapeshellarg($path) . ' 2>&1', $lint, $code);
     if ($code !== 0) {
         fwrite(STDERR, "syntax failed $relative\n");
         exit(7);
