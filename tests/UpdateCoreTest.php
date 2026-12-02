@@ -128,9 +128,22 @@ final class UpdateCoreTest extends TestCase
         @chmod($this->harness->root() . '/app/Application.php', 0644);
         @chmod($this->harness->root() . '/public', 0755);
         @chmod($this->harness->root() . '/public/index.php', 0644);
-        @chmod($this->harness->root() . '/vendor', 0755);
-        @chmod($this->harness->root() . '/vendor/autoload.php', 0644);
+        $this->chmodTreeReadable($this->harness->root() . '/vendor');
         @chmod($this->harness->root() . '/storage', 0777);
+    }
+
+    private function chmodTreeReadable(string $path): void
+    {
+        if (!is_dir($path)) {
+            return;
+        }
+        @chmod($path, 0755);
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $item) {
+            @chmod($item->getPathname(), $item->isDir() ? 0755 : 0644);
+        }
     }
 
     /**
