@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 /**
  * Build a disposable SQLite SecDesk install + signed synthetic next-version update package for UAT.
  *
@@ -12,6 +10,8 @@ declare(strict_types=1);
  *
  * Usage: php bin/uat-prepare-disposable-update.php [output-dir]
  */
+
+declare(strict_types=1);
 
 use SecDesk\Auth\PasswordHasher;
 use SecDesk\Database\ConnectionFactory;
