@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: third-review (6156909693) containment — runtime-writable ancestors, fail-closed writers.lock, WriterGate 0640 / no group-write tools+state, UpdateIdentityLinuxTest exit codes + HTTP probes.
+Latest focus: third-review (6156909693) containment complete on HEAD `c3ab197e894d722b5519b19e98775f620d2a5693`. Quality + Package CI green (100 tests / 505 assertions).
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
