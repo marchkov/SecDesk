@@ -8,7 +8,7 @@
 - Web server DocumentRoot = `public/` (Apache, PHP-FPM, or aaPanel-managed equivalents)
 - HTTPS in production (`security.require_https` / `cookie_secure`); trusted reverse proxies only via explicit `security.trusted_proxies`
 
-Typical production target for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, HTTPS, DocumentRoot `public/`.
+Primary deployment is private LAN/VPN with direct HTTPS (no public inbound Internet required). Typical stack for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, DocumentRoot `public/`. See `docs/deployment.md`.
 
 ## Deploy from release package (aaPanel / Apache / PHP-FPM)
 

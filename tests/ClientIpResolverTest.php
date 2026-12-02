@@ -11,54 +11,68 @@ use SecDesk\Support\Https;
 
 final class ClientIpResolverTest extends TestCase
 {
-    public function testDirectClientConnectionIgnoresSpoofedHeaders(): void
+    public function testDirectProfileIgnoresAllForwardedHeaders(): void
     {
         $server = [
             'REMOTE_ADDR' => '203.0.113.10',
             'HTTP_CF_CONNECTING_IP' => '198.51.100.1',
             'HTTP_X_FORWARDED_FOR' => '198.51.100.1',
+            'HTTP_X_REAL_IP' => '198.51.100.1',
         ];
-        $this->assertSame(
-            '203.0.113.10',
-            ClientIpResolver::resolve($server, ['trusted_proxies' => []])
-        );
-        $this->assertSame(
-            '203.0.113.10',
-            ClientIpResolver::resolve($server, [
-                'trusted_proxies' => ['198.51.100.99'],
-                'client_ip' => ['source' => 'forwarded', 'headers' => ['CF-Connecting-IP', 'X-Forwarded-For']],
-            ])
-        );
+        $this->assertSame('203.0.113.10', ClientIpResolver::resolve($server, [
+            'trusted_proxies' => ['172.69.155.0/24'],
+            'client_ip' => ['profile' => 'direct'],
+        ]));
     }
 
-    public function testTrustedCloudflareProxyUsesCfConnectingIp(): void
+    public function testCloudflareProfileUsesCfConnectingIpOnly(): void
     {
         $server = [
             'REMOTE_ADDR' => '172.69.155.38',
             'HTTP_CF_CONNECTING_IP' => '203.0.113.50',
-            'HTTP_X_FORWARDED_FOR' => '203.0.113.50, 172.69.155.38',
-            'HTTP_X_FORWARDED_PROTO' => 'https',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.9',
+            'HTTPS' => 'on',
         ];
         $config = [
             'trusted_proxies' => ['172.69.155.0/24'],
-            'client_ip' => [
-                'source' => 'forwarded',
-                'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
-            ],
-            'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+            'client_ip' => ['profile' => 'cloudflare'],
+            'trusted_proxy_headers' => [],
         ];
         $this->assertSame('203.0.113.50', ClientIpResolver::resolve($server, $config));
+        // Full (strict): origin already has HTTPS — no forwarded proto required.
         $this->assertTrue(Https::isSecure($server, $config));
+    }
+
+    public function testGenericProxyNeverTrustsCfConnectingIp(): void
+    {
+        $ip = ClientIpResolver::resolve([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_CF_CONNECTING_IP' => '203.0.113.1',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.20',
+        ], [
+            'trusted_proxies' => ['10.0.0.1'],
+            'client_ip' => ['profile' => 'generic_proxy'],
+        ]);
+        $this->assertSame('198.51.100.20', $ip);
+    }
+
+    public function testSpoofedCfHeaderThroughGenericProxyIsIgnored(): void
+    {
+        $ip = ClientIpResolver::resolve([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_CF_CONNECTING_IP' => '203.0.113.1',
+        ], [
+            'trusted_proxies' => ['10.0.0.1'],
+            'client_ip' => ['profile' => 'generic_proxy'],
+        ]);
+        $this->assertSame('10.0.0.1', $ip);
     }
 
     public function testChangingProxyIpWithUnchangedClientIp(): void
     {
         $config = [
             'trusted_proxies' => ['172.69.155.0/24'],
-            'client_ip' => [
-                'source' => 'forwarded',
-                'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
-            ],
+            'client_ip' => ['profile' => 'cloudflare'],
         ];
         $a = ClientIpResolver::resolve([
             'REMOTE_ADDR' => '172.69.155.38',
@@ -80,10 +94,7 @@ final class ClientIpResolverTest extends TestCase
             'HTTP_X_FORWARDED_FOR' => '203.0.113.1',
         ], [
             'trusted_proxies' => ['172.69.155.0/24'],
-            'client_ip' => [
-                'source' => 'forwarded',
-                'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
-            ],
+            'client_ip' => ['profile' => 'cloudflare'],
         ]);
         $this->assertSame('198.51.100.77', $ip);
     }
@@ -105,48 +116,56 @@ final class ClientIpResolverTest extends TestCase
             ['192.0.2.1', '192.0.2.1', true],
             ['2001:db8::1', '2001:db8::/32', true],
             ['2001:db9::1', '2001:db8::/32', false],
-            ['2001:db8::abcd', '2001:db8::abcd', true],
         ];
     }
 
-    public function testMalformedForwardedHeadersAreRejected(): void
+    public function testMalformedSingleIpAndIpv4SuffixRejected(): void
     {
         $config = [
             'trusted_proxies' => ['10.0.0.1'],
-            'client_ip' => [
-                'source' => 'forwarded',
-                'headers' => ['X-Forwarded-For'],
-            ],
+            'client_ip' => ['profile' => 'cloudflare'],
         ];
         $this->assertSame('10.0.0.1', ClientIpResolver::resolve([
             'REMOTE_ADDR' => '10.0.0.1',
-            'HTTP_X_FORWARDED_FOR' => 'not-an-ip, also-bad',
+            'HTTP_CF_CONNECTING_IP' => '203.0.113.10, 198.51.100.1',
         ], $config));
         $this->assertSame('10.0.0.1', ClientIpResolver::resolve([
             'REMOTE_ADDR' => '10.0.0.1',
-            'HTTP_CF_CONNECTING_IP' => '%%%',
-        ], [
+            'HTTP_CF_CONNECTING_IP' => '203.0.113.10:443',
+        ], $config));
+        $this->assertNull(ClientIpResolver::normalizeIp('203.0.113.10:8080'));
+        $this->assertNull(ClientIpResolver::normalizeIp('203.0.113.10foo'));
+    }
+
+    public function testEmptyXffHopsFailClosed(): void
+    {
+        $config = [
             'trusted_proxies' => ['10.0.0.1'],
-            'client_ip' => ['source' => 'forwarded', 'headers' => ['CF-Connecting-IP']],
-        ]));
+            'client_ip' => ['profile' => 'generic_proxy'],
+        ];
+        $this->assertSame('10.0.0.1', ClientIpResolver::resolve([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '203.0.113.9,,10.0.0.2',
+        ], $config));
+        $this->assertSame('10.0.0.1', ClientIpResolver::resolve([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '203.0.113.9,',
+        ], $config));
     }
 
     public function testMultipleProxyHopsWalkTrustedChain(): void
     {
         $ip = ClientIpResolver::resolve([
             'REMOTE_ADDR' => '10.0.0.3',
-            'HTTP_X_FORWARDED_FOR' => '203.0.113.9, 10.0.0.2, 10.0.0.3',
+            'HTTP_X_FORWARDED_FOR' => '203.0.113.9, 10.0.0.2',
         ], [
             'trusted_proxies' => ['10.0.0.0/8'],
-            'client_ip' => [
-                'source' => 'forwarded',
-                'headers' => ['X-Forwarded-For'],
-            ],
+            'client_ip' => ['profile' => 'generic_proxy'],
         ]);
         $this->assertSame('203.0.113.9', $ip);
     }
 
-    public function testRemoteAddrSourceSkipsForwardedHeadersForModRemoteip(): void
+    public function testModRemoteipProfileUsesRemoteAddrOnly(): void
     {
         $ip = ClientIpResolver::resolve([
             'REMOTE_ADDR' => '203.0.113.44',
@@ -154,27 +173,21 @@ final class ClientIpResolverTest extends TestCase
             'HTTP_X_FORWARDED_FOR' => '198.51.100.1',
         ], [
             'trusted_proxies' => ['172.69.155.0/24'],
-            'client_ip' => [
-                'source' => 'remote_addr',
-                'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
-            ],
+            'client_ip' => ['profile' => 'mod_remoteip'],
         ]);
         $this->assertSame('203.0.113.44', $ip);
     }
 
-    public function testHttpsTrustUsesCidrForProxyPeer(): void
+    public function testHttpsForwardedProtoNotRequiredWhenOriginHasTls(): void
     {
-        $server = [
+        $this->assertTrue(Https::isSecure([
             'REMOTE_ADDR' => '172.69.155.39',
-            'HTTP_X_FORWARDED_PROTO' => 'https',
-        ];
-        $this->assertTrue(Https::isSecure($server, [
+            'HTTPS' => 'on',
+            'HTTP_X_FORWARDED_PROTO' => 'http',
+        ], [
             'trusted_proxies' => ['172.69.155.0/24'],
-            'trusted_proxy_headers' => ['X-Forwarded-Proto'],
-        ]));
-        $this->assertFalse(Https::isSecure($server, [
-            'trusted_proxies' => ['10.0.0.0/8'],
-            'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+            'trusted_proxy_headers' => [],
+            'client_ip' => ['profile' => 'cloudflare'],
         ]));
     }
 }

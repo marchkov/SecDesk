@@ -51,20 +51,26 @@ return [
         'require_https' => true,
         // Local HTTP installer only when explicitly enabled (never in production).
         'allow_insecure_install' => false,
-        // Explicit reverse-proxy trust only (IPv4/IPv6 addresses or CIDR). Empty = ignore forwarded client headers.
+        // Primary deployment is internal LAN/VPN with direct HTTPS — leave proxies empty.
+        // Optional reverse proxy / Cloudflare: list peer IPv4/IPv6 addresses or CIDRs only.
         'trusted_proxies' => [
-            // Cloudflare edge examples (maintain from https://www.cloudflare.com/ips/ ):
+            // Cloudflare (optional): maintain from https://www.cloudflare.com/ips/
             // '173.245.48.0/20',
             // '2400:cb00::/32',
-            // Or LAN reverse proxy: '10.0.0.1',
+            // Generic LAN proxy example: '10.0.0.1',
         ],
-        // Used only when REMOTE_ADDR is trusted — for HTTPS detection (not client IP).
-        'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+        // HTTPS detection via forwarded proto. Leave empty for direct HTTPS / Cloudflare Full (strict)
+        // where the origin already terminates TLS (REMOTE_ADDR HTTPS is enough).
+        'trusted_proxy_headers' => [
+            // 'X-Forwarded-Proto', // only when a trusted proxy terminates TLS in front of HTTP origin
+        ],
         'client_ip' => [
-            // forwarded = trust CF-Connecting-IP / X-Forwarded-For when peer is trusted
-            // remote_addr = use REMOTE_ADDR only (Apache mod_remoteip already rewrote the client IP)
-            'source' => 'forwarded',
-            'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
+            // Mutually exclusive profiles:
+            // direct        — REMOTE_ADDR only (default; private LAN/VPN)
+            // cloudflare    — CF-Connecting-IP only (never XFF/X-Real-IP); peer must be trusted
+            // generic_proxy — X-Forwarded-For / X-Real-IP only (never CF-Connecting-IP)
+            // mod_remoteip  — REMOTE_ADDR only after Apache already rewrote the client IP
+            'profile' => 'direct',
         ],
         // Independent of proxy resolution: bind session to resolved client IP when true.
         'session_bind_ip' => true,

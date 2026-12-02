@@ -42,8 +42,7 @@ final class SessionClientIpTest extends TestCase
         $config['security']['session_bind_user_agent'] = false;
         $config['security']['trusted_proxies'] = ['172.69.155.0/24'];
         $config['security']['client_ip'] = [
-            'source' => 'forwarded',
-            'headers' => ['CF-Connecting-IP'],
+            'profile' => 'cloudflare',
         ];
 
         $sessions = new SessionManager(
@@ -172,8 +171,7 @@ final class SessionClientIpTest extends TestCase
         $config = $installed['config'];
         $config['security']['trusted_proxies'] = ['172.69.155.0/24'];
         $config['security']['client_ip'] = [
-            'source' => 'forwarded',
-            'headers' => ['CF-Connecting-IP'],
+            'profile' => 'cloudflare',
         ];
         $config['security']['login_rate_max_attempts'] = 2;
         $config['security']['login_rate_window_seconds'] = 900;
