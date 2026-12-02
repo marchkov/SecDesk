@@ -393,7 +393,7 @@ final class PrivilegedWorkspace
         if (function_exists('posix_getgrgid')) {
             foreach ($gids as $gid) {
                 $gr = @posix_getgrgid($gid);
-                if (is_array($gr) && isset($gr['name']) && is_string($gr['name'])) {
+                if (is_array($gr)) {
                     $groupNames[] = $gr['name'];
                 }
             }

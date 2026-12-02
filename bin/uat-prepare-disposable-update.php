@@ -49,7 +49,7 @@ foreach ([$out, $out . '/install', $out . '/release', $out . '/keys'] as $dir) {
 }
 
 $install = $out . '/install';
-$copyTree = static function (string $from, string $to) use (&$copyTree, $mk): void {
+$copyTree = static function (string $from, string $to) use ($mk): void {
     $mk($to);
     $it = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($from, FilesystemIterator::SKIP_DOTS),
