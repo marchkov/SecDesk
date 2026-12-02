@@ -1,0 +1,44 @@
+{
+    "name": "marchkov/secdesk",
+    "description": "Security Management Workspace — vulnerability management, asset inventory and remediation tracking",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.4",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "squizlabs/php_codesniffer": "^3.13"
+    },
+    "suggest": {
+        "ext-curl": "Required for future Wazuh API integration",
+        "ext-pdo_mysql": "Required when using MariaDB"
+    },
+    "autoload": {
+        "psr-4": {
+            "SecDesk\\": "app/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "SecDesk\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test:sqlite": "phpunit --group sqlite",
+        "test:mariadb": "phpunit --group mariadb",
+        "phpstan": "phpstan analyse --memory-limit=512M",
+        "cs": "phpcs",
+        "cs-fix": "phpcbf"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

@@ -1,6 +1,6 @@
 # Roadmap
 Status legend: unchecked = planned, checked = implemented and verified with evidence in STATUS.md. Milestones are targets, not release claims.
-- [ ] Phase 0 — documentation, agent rules, initial project skeleton and CI plan/config; verify no secrets and validate docs; no feature implementation.
+- [ ] Phase 0 — documentation, agent rules, initial project skeleton and CI plan/config; verify no secrets and validate docs; no feature implementation. *(implementation on `feature/project-foundation`; checkbox flips to checked only after review evidence in STATUS.md)*
 - [ ] 0.1.0 Foundation — installer, auth/RBAC, config, PDO drivers, paired migrations, localization/themes, CI on SQLite/MariaDB. Acceptance: clean install and auth tests on both, no public storage access.
 - [ ] 0.2.0 Nessus Import — normalized assets, scans/campaigns, CSV preview/batch/import/dedup, synthetic fixtures. Acceptance: multiline rows, metadata, repeated evidence, invalid file rollback and parity tests.
 - [ ] 0.3.0 Vulnerability Management — dashboard, VLAN/asset/finding views, pagination/filtering, historical/latest modes. Acceptance: correct counts, severity/info and source filters.

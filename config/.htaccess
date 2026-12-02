@@ -1,0 +1,6 @@
+# Deny direct web access to configuration files.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+
+Deny from all

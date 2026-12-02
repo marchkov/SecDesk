@@ -1,0 +1,10 @@
+parameters:
+    level: 8
+    paths:
+        - app
+        - public
+        - config
+        - tests
+    excludePaths:
+        - config/config.php (?)
+    treatPhpDocTypesAsCertain: false
