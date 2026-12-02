@@ -16,7 +16,9 @@ Accepted and merged (PR #1).
 - Acceptance CI (inspected independently): Quality `46931278190` — **81 tests / 439 assertions** on PHP 8.4 and 8.5; package `46931278197`.
 - Final release-prep commit `4395640` CI re-verified before merge: Quality `46932719197` — **81 tests / 439 assertions** on PHP 8.4 and 8.5; package `46932719260`.
 - Merged to `main` as `661a6b6`.
-- Tag: `v0.1.0-alpha.2` (pre-release). Package checksum recorded after asset upload.
+- Tag: `v0.1.0-alpha.2` (pre-release) at `1fa2185`.
+- Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
+- Package SHA-256: `66a3726fc622db7b6ce1140e15a6bc41fc003dc811c2ee78581c037102d3520f` (build https://github.com/marchkov/SecDesk/actions/runs/46932924387).
 - **Production acceptance / owner UAT:** pending on private LAN/VPN direct HTTPS deployment (aaPanel `open_basedir` corrected; upgrade via `docs/upgrade.md`).
 
 ### Implemented (alpha.2)
