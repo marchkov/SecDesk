@@ -194,6 +194,7 @@ function secdesk_recovery_extract_zip(string $zipPath, string $targetRoot, ?arra
             if (
                 in_array($top, ['sessions', 'tmp', 'temp', 'cache', 'caches', 'updates', 'install'], true)
                 || str_starts_with(basename($posix), 'sess_')
+                || basename($posix) === '.secdesk-empty-persistent'
             ) {
                 continue;
             }

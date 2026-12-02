@@ -87,10 +87,76 @@ final class BackupServiceTest extends TestCase
             'health_check_php' => self::envOrNull('SECDESK_HEALTH_CHECK_PHP'),
         ];
         file_put_contents($harness->root() . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
+        $this->materializeVendorDirectory($harness->root());
         $factory = new UpdateServiceFactory($harness->root(), $config, $installed['pdo']);
         $factory->provisionPrivilegedWorkspace();
         DualIdentityLayout::apply($harness->root(), $deploy, $runtime);
         return ['config' => $config, 'pdo' => $installed['pdo'], 'factory' => $factory];
+    }
+
+    private function materializeVendorDirectory(string $root): void
+    {
+        $vendor = $root . '/vendor';
+        $source = dirname(__DIR__) . '/vendor';
+        if (is_link($vendor)) {
+            unlink($vendor);
+        }
+        if (is_dir($vendor) && !is_link($vendor) && is_file($vendor . '/composer/autoload_real.php')) {
+            return;
+        }
+        if (!is_dir($source)) {
+            throw new \RuntimeException('Source vendor missing for materialize.');
+        }
+        if (is_dir($vendor)) {
+            // Replace incomplete tree.
+            $this->deleteTree($vendor);
+        }
+        $this->copyTree($source, $vendor);
+    }
+
+    private function copyTree(string $from, string $to): void
+    {
+        if (!is_dir($to) && !mkdir($to, 0755, true) && !is_dir($to)) {
+            throw new \RuntimeException('Unable to create ' . $to);
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($it as $item) {
+            $dest = $to . '/' . str_replace('\\', '/', $it->getSubPathName());
+            if ($item->isDir()) {
+                if (!is_dir($dest) && !mkdir($dest, 0755, true) && !is_dir($dest)) {
+                    throw new \RuntimeException('Unable to create ' . $dest);
+                }
+                continue;
+            }
+            if (!is_dir(dirname($dest)) && !mkdir(dirname($dest), 0755, true) && !is_dir(dirname($dest))) {
+                throw new \RuntimeException('Unable to create ' . dirname($dest));
+            }
+            if (!copy($item->getPathname(), $dest)) {
+                throw new \RuntimeException('copy failed: ' . $dest);
+            }
+        }
+    }
+
+    private function deleteTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $item) {
+            if ($item->isDir()) {
+                @rmdir($item->getPathname());
+            } else {
+                @unlink($item->getPathname());
+            }
+        }
+        @rmdir($dir);
     }
 
     #[Group('sqlite')]

@@ -321,8 +321,15 @@ final class BackupService
                     $added++;
                 }
             }
+            // Valid empty persistent archive (all storage ephemeral/excluded).
+            if ($allowEmpty && $added === 0) {
+                if (!$zip->addFromString('storage/.secdesk-empty-persistent', "# no persistent storage files\n")) {
+                    throw new RuntimeException('Unable to create empty persistent storage archive.');
+                }
+                $added++;
+            }
         } catch (\Throwable $e) {
-            $zip->close();
+            @$zip->close();
             @unlink($tmpZip);
             throw $e;
         }
@@ -330,16 +337,13 @@ final class BackupService
             @unlink($tmpZip);
             throw new RuntimeException('Unable to finalize backup archive.');
         }
-        if (!is_file($tmpZip)) {
-            throw new RuntimeException('Backup archive is missing after finalize.');
+        if (!is_file($tmpZip) || filesize($tmpZip) === 0) {
+            @unlink($tmpZip);
+            throw new RuntimeException('Backup archive is missing or empty after finalize.');
         }
-        if (!$allowEmpty && ($added === 0 || filesize($tmpZip) === 0)) {
+        if (!$allowEmpty && $added === 0) {
             @unlink($tmpZip);
             throw new RuntimeException('Backup archive is empty or incomplete.');
-        }
-        if ($allowEmpty && $added === 0 && filesize($tmpZip) === 0) {
-            @unlink($tmpZip);
-            throw new RuntimeException('Backup archive finalize produced an empty file.');
         }
         if (!rename($tmpZip, $zipPath)) {
             @unlink($tmpZip);

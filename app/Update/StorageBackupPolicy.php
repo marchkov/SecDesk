@@ -45,6 +45,10 @@ final class StorageBackupPolicy
         if (preg_match('/\.(?:tmp|temp|swp|bak)$/i', $base) === 1) {
             return true;
         }
+        // Marker-only empty archive entry — not application data.
+        if ($base === '.secdesk-empty-persistent') {
+            return true;
+        }
         return false;
     }
 
