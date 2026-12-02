@@ -41,6 +41,10 @@ Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stabl
 
 Deploy must be a member of the runtime group so `chgrp` after atomic renames succeeds. World/`0777` shortcuts are not used.
 
+Containment also treats **supplementary groups** and POSIX **ACL write grants** (`getfacl`) as runtime-writable when present.
+
+`resources/` is part of the managed release inventory and recovery backup. MariaDB apply/rollback stays disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override). See `docs/updater-uat.md` for disposable SQLite UAT commands.
+
 ### Deployment containment (aaPanel / shared parents)
 
 `php bin/update.php provision` / apply **refuse** trees whose ancestors are effectively writable by `update.runtime_user` (owner+u+w, group+g+w, or non-sticky world-write). Example that is **unsafe** for privileged updates:

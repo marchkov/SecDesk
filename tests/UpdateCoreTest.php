@@ -661,4 +661,87 @@ final class UpdateCoreTest extends TestCase
         ], []));
         $this->assertSame(403, $response->status());
     }
+
+    #[Group('sqlite')]
+    public function testFrontControllerServesMaintenanceWhenEnabled(): void
+    {
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $factory->maintenance()->enable('UAT forced maintenance', 'applying');
+
+        $index = $this->harness->root() . '/public/index.php';
+        $this->assertFileExists($index);
+        $cmd = [
+            PHP_BINARY,
+            '-r',
+            '$_SERVER["REQUEST_METHOD"]="GET";'
+            . '$_SERVER["REQUEST_URI"]="/login";'
+            . '$_SERVER["SCRIPT_NAME"]="/index.php";'
+            . '$_SERVER["REMOTE_ADDR"]="127.0.0.1";'
+            . 'chdir(' . var_export($this->harness->root() . '/public', true) . ');'
+            . 'require ' . var_export($index, true) . ';',
+        ];
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = proc_open($cmd, $descriptors, $pipes, $this->harness->root() . '/public');
+        $this->assertIsResource($proc);
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]) ?: '';
+        $stderr = stream_get_contents($pipes[2]) ?: '';
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        unset($stderr);
+        $this->assertSame(0, $code);
+        $this->assertStringContainsString('SecDesk is in maintenance mode', $stdout);
+        $this->assertStringContainsString('UAT forced maintenance', $stdout);
+    }
+
+    #[Group('sqlite')]
+    public function testMariaDbUpdaterExecutionDisabledByDefault(): void
+    {
+        $ctx = $this->installWithBundle();
+        $config = $ctx['config'];
+        $config['database']['driver'] = 'mariadb';
+        $factory = new UpdateServiceFactory($this->harness->root(), $config, $ctx['pdo']);
+        $this->provisionForTests($factory);
+        putenv('SECDESK_ALLOW_MARIADB_UPDATE');
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('MariaDB apply/rollback is disabled');
+        // Driver gate runs before inbox path validation.
+        $factory->engine()->apply($config, [
+            'id' => 'upd-0.1.0-alpha.3-disabled',
+            'inbox_package' => $ctx['bundle']['zip'],
+            'inbox_manifest' => $ctx['bundle']['manifest'],
+            'inbox_signature' => $ctx['bundle']['signature'],
+        ]);
+    }
+
+    #[Group('sqlite')]
+    public function testRecoveryBackupIncludesResourcesTree(): void
+    {
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $marker = $this->harness->root() . '/resources/update/.uat-backup-marker';
+        file_put_contents($marker, "backup-me\n");
+        $backups = new \SecDesk\Update\BackupService(
+            $this->harness->root(),
+            $factory->paths()->backupRoot(),
+            $factory->paths()->privilegedRoot()
+        );
+        $rp = $backups->createRecoveryPoint($ctx['config'], '0.1.0-alpha.2', []);
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($rp['path'] . '/application.zip') === true);
+        $found = false;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (is_string($name) && str_contains($name, 'resources/update/.uat-backup-marker')) {
+                $found = true;
+                break;
+            }
+        }
+        $zip->close();
+        $this->assertTrue($found, 'resources/ files modified by updater must be in application.zip');
+    }
 }

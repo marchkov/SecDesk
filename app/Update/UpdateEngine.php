@@ -23,6 +23,7 @@ final class UpdateEngine
         'database',
         'docs',
         'lang',
+        'resources',
         'vendor',
         'composer.json',
         'composer.lock',
@@ -94,6 +95,16 @@ final class UpdateEngine
         $installed = (string) ($config['app']['version'] ?? '');
         $channel = ReleaseChannel::normalize((string) ($config['update']['channel'] ?? 'stable'));
         $drainSeconds = (int) ($config['update']['drain_seconds'] ?? 15);
+
+        // Containment + driver gate before journal/maintenance/drain mutations.
+        $this->assertMariaDbUpdaterAllowed($config);
+        $workspace = new PrivilegedWorkspace($this->paths, $config);
+        if (!PrivilegedWorkspace::isProvisioned($this->paths->privilegedRoot())) {
+            throw new RuntimeException(
+                'Privileged updater workspace is not provisioned. Run: php bin/update.php provision'
+            );
+        }
+        $workspace->assertWorkspaceHardened();
 
         $inboxPackage = (string) ($plan['inbox_package'] ?? $plan['package'] ?? '');
         $inboxManifest = (string) ($plan['inbox_manifest'] ?? $plan['manifest'] ?? '');
@@ -167,12 +178,6 @@ final class UpdateEngine
                 // Close DB connections before backup/restore windows by not retaining PDO.
                 $recovery = $this->backups->createRecoveryPoint($config, $installed, $previousInventory);
                 $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
-                $workspace = new PrivilegedWorkspace($this->paths, $config);
-                if (!PrivilegedWorkspace::isProvisioned($this->paths->privilegedRoot())) {
-                    $workspace->provision();
-                } else {
-                    $workspace->assertWorkspaceHardened();
-                }
             } catch (\Throwable $e) {
                 $journal->update([
                     'phase' => RecoveryJournal::PHASE_FAILED_BEFORE_BACKUP,
@@ -323,12 +328,34 @@ final class UpdateEngine
 
     private function assertWritableForUpdate(): void
     {
-        foreach (['app', 'bin', 'vendor', 'public', 'database'] as $dir) {
+        foreach (['app', 'bin', 'vendor', 'public', 'database', 'resources'] as $dir) {
             $path = $this->paths->root() . '/' . $dir;
+            if (!is_dir($path)) {
+                continue;
+            }
             if (!is_writable($path)) {
                 throw new RuntimeException('Insufficient permissions to update: ' . $dir);
             }
         }
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function assertMariaDbUpdaterAllowed(array $config): void
+    {
+        $driver = (string) ($config['database']['driver'] ?? 'sqlite');
+        if ($driver !== 'mariadb') {
+            return;
+        }
+        $allow = getenv('SECDESK_ALLOW_MARIADB_UPDATE');
+        if (is_string($allow) && ($allow === '1' || strcasecmp($allow, 'true') === 0)) {
+            return;
+        }
+        throw new RuntimeException(
+            'MariaDB apply/rollback is disabled until verified on a disposable host. '
+            . 'Use SQLite for updater UAT, or set SECDESK_ALLOW_MARIADB_UPDATE=1 to override.'
+        );
     }
 
     /**

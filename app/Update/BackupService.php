@@ -37,16 +37,41 @@ final class BackupService
         PathGuard::assertSafeDirectory($dir, true, 0750);
 
         $codeZip = $dir . DIRECTORY_SEPARATOR . 'application.zip';
-        $this->zipPaths($codeZip, [
+        // Every path the updater may replace must be present for rollback.
+        $codeMap = [
             'app' => $this->projectRoot . '/app',
             'bin' => $this->projectRoot . '/bin',
             'database' => $this->projectRoot . '/database',
+            'docs' => $this->projectRoot . '/docs',
             'lang' => $this->projectRoot . '/lang',
             'public' => $this->projectRoot . '/public',
+            'resources' => $this->projectRoot . '/resources',
             'vendor' => $this->projectRoot . '/vendor',
             'composer.json' => $this->projectRoot . '/composer.json',
             'composer.lock' => $this->projectRoot . '/composer.lock',
-        ], excludeUserIni: true);
+            'CHANGELOG.md' => $this->projectRoot . '/CHANGELOG.md',
+            'README.md' => $this->projectRoot . '/README.md',
+            'LICENSE' => $this->projectRoot . '/LICENSE',
+            'ARCHITECTURE.md' => $this->projectRoot . '/ARCHITECTURE.md',
+            'REQUIREMENTS.md' => $this->projectRoot . '/REQUIREMENTS.md',
+            'SECURITY.md' => $this->projectRoot . '/SECURITY.md',
+            'DATABASE.md' => $this->projectRoot . '/DATABASE.md',
+            'CONTEXT.md' => $this->projectRoot . '/CONTEXT.md',
+            'AGENTS.md' => $this->projectRoot . '/AGENTS.md',
+            'STATUS.md' => $this->projectRoot . '/STATUS.md',
+            'ROADMAP.md' => $this->projectRoot . '/ROADMAP.md',
+            'config/config.example.php' => $this->projectRoot . '/config/config.example.php',
+        ];
+        $existing = [];
+        foreach ($codeMap as $logical => $absolute) {
+            if (is_file($absolute) || is_dir($absolute)) {
+                $existing[$logical] = $absolute;
+            }
+        }
+        if ($existing === []) {
+            throw new RuntimeException('No application paths available for recovery backup.');
+        }
+        $this->zipPaths($codeZip, $existing, excludeUserIni: true);
 
         $configSrc = $this->projectRoot . '/config/config.php';
         if (!is_file($configSrc) || is_link($configSrc) || !copy($configSrc, $dir . '/config.php')) {

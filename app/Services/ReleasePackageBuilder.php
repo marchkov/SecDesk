@@ -56,7 +56,7 @@ final class ReleasePackageBuilder
 
     private function mirrorApplication(string $root, string $stage): void
     {
-        $directories = ['app', 'bin', 'config', 'database', 'docs', 'lang', 'public', 'storage'];
+        $directories = ['app', 'bin', 'config', 'database', 'docs', 'lang', 'public', 'resources', 'storage'];
         foreach ($directories as $directory) {
             $this->copyTree(
                 $root . DIRECTORY_SEPARATOR . $directory,
@@ -214,6 +214,8 @@ final class ReleasePackageBuilder
             'public/index.php',
             'public/assets/js/theme-boot.js',
             'public/assets/vendor/bootstrap/css/bootstrap.min.css',
+            'resources/update/recovery-engine.php',
+            'resources/update/health-check.php',
             'storage/.htaccess',
             'storage/database/.gitkeep',
             'storage/logs/.gitkeep',

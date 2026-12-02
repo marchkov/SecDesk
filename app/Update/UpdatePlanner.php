@@ -63,7 +63,7 @@ final class UpdatePlanner
         if ($privFree !== false && $privFree < $required) {
             $errors[] = 'Insufficient disk space on privileged update volume.';
         }
-        foreach (['app', 'bin', 'config', 'public', 'storage', 'vendor'] as $dir) {
+        foreach (['app', 'bin', 'config', 'public', 'storage', 'vendor', 'resources'] as $dir) {
             $path = $this->paths->root() . '/' . $dir;
             if (!is_dir($path)) {
                 $errors[] = 'Missing application path: ' . $dir;
@@ -80,6 +80,20 @@ final class UpdatePlanner
             $errors[] = 'Privileged updater workspace is not provisioned (run: php bin/update.php provision).';
         } elseif (!is_dir($this->paths->backupRoot()) || !is_writable($this->paths->backupRoot())) {
             $errors[] = 'Backup destination is missing or not writable.';
+        }
+        $driver = (string) ($config['database']['driver'] ?? 'sqlite');
+        if ($driver === 'mariadb') {
+            $allow = getenv('SECDESK_ALLOW_MARIADB_UPDATE');
+            if (!is_string($allow) || ($allow !== '1' && strcasecmp($allow, 'true') !== 0)) {
+                $errors[] = 'MariaDB updater execution is disabled until verified (set SECDESK_ALLOW_MARIADB_UPDATE=1 to override).';
+            }
+        }
+        try {
+            if (PrivilegedWorkspace::isProvisioned($this->paths->privilegedRoot())) {
+                (new PrivilegedWorkspace($this->paths, $config))->assertWorkspaceHardened();
+            }
+        } catch (\Throwable $e) {
+            $errors[] = 'Deployment containment failed: ' . $e->getMessage();
         }
         $version = (string) ($config['app']['version'] ?? '');
         try {

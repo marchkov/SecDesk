@@ -62,8 +62,11 @@ Desktop.ini
 /.idea/
 /.vscode/
 
-# Privileged updater workspace (deploy-owned; never web-writable)
-/var/secdesk-update/
+# Privileged updater workspace + local disposable UAT trees (never commit)
+/var/
+
+# Local release/package build output
+/dist/
 
 # Local PHP runtime overrides (never commit)
 /php.ini

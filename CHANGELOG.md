@@ -21,6 +21,7 @@
 - Second review: pre-provisioned WriterGate (runtime read-only shared), authoritative privileged maintenance only, single recovery engine with MariaDB support, health checks under runtime identity, dual-identity Linux CI.
 - Third review: refuse runtime-writable ancestors (aaPanel containment docs; no auto-chmod of shared parents); writers.lock 0640 with fail-closed missing/symlink/inaccessible; reject group-write on privileged tools/state; identity tests assert real int exit codes and HTTP probes.
 - Dual-identity layout: deploy:runtime ownership with group-read code/config and group-write storage; no world-readable config fallback; privileged_root/storage setgid for group inheritance.
+- Final stabilization: backup all updater-managed paths including `resources/`; containment before apply mutations; supplementary groups + ACL awareness; MariaDB updater gated until verified; disposable SQLite UAT fixture script.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

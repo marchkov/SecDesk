@@ -285,7 +285,7 @@ final class PrivilegedWorkspace
     }
 
     /**
-     * @return array{uid:?int,gid:?int,name:?string}
+     * @return array{uid:?int,gid:?int,gids:list<int>,name:?string}
      */
     private function resolveRuntimeIdentity(): array
     {
@@ -297,24 +297,38 @@ final class PrivilegedWorkspace
                     . '(PHP-FPM pool user, e.g. www / www-data).'
                 );
             }
-            return ['uid' => null, 'gid' => null, 'name' => null];
+            return ['uid' => null, 'gid' => null, 'gids' => [], 'name' => null];
         }
         if (!function_exists('posix_getpwnam')) {
-            return ['uid' => null, 'gid' => null, 'name' => $name];
+            return ['uid' => null, 'gid' => null, 'gids' => [], 'name' => $name];
         }
         $pw = posix_getpwnam($name);
         if (!is_array($pw)) {
             throw new RuntimeException('update.runtime_user does not resolve on this host: ' . $name);
         }
+        $uid = (int) $pw['uid'];
+        $gid = (int) $pw['gid'];
+        $gids = [$gid];
+        if (function_exists('posix_getgrouplist')) {
+            $list = @posix_getgrouplist($name, $gid);
+            if (is_array($list)) {
+                foreach ($list as $extra) {
+                    if (is_int($extra) || ctype_digit((string) $extra)) {
+                        $gids[] = (int) $extra;
+                    }
+                }
+            }
+        }
         return [
-            'uid' => (int) $pw['uid'],
-            'gid' => (int) $pw['gid'],
+            'uid' => $uid,
+            'gid' => $gid,
+            'gids' => array_values(array_unique($gids)),
             'name' => $name,
         ];
     }
 
     /**
-     * @param array{uid:?int,gid:?int,name:?string} $identity
+     * @param array{uid:?int,gid:?int,gids?:list<int>,name:?string} $identity
      */
     private function isEffectivelyWritableByRuntime(string $path, array $identity): bool
     {
@@ -324,7 +338,10 @@ final class PrivilegedWorkspace
         }
         $mode = $perms & 0777;
         $uid = $identity['uid'];
-        $gid = $identity['gid'];
+        $gids = $identity['gids'] ?? [];
+        if ($gids === [] && isset($identity['gid']) && is_int($identity['gid'])) {
+            $gids = [$identity['gid']];
+        }
         $owner = @fileowner($path);
         $group = @filegroup($path);
 
@@ -341,13 +358,83 @@ final class PrivilegedWorkspace
         }
 
         if ($uid === null) {
-            return false;
+            return $this->aclGrantsWriteToRuntime($path, $identity);
         }
         if (is_int($owner) && $owner === $uid && ($mode & 0200) === 0200) {
             return true;
         }
-        if (is_int($group) && $gid !== null && $group === $gid && ($mode & 0020) === 0020) {
+        // Primary + supplementary groups: group-write on a parent is enough to rename/replace the leaf.
+        if (is_int($group) && ($mode & 0020) === 0020 && in_array($group, $gids, true)) {
             return true;
+        }
+        return $this->aclGrantsWriteToRuntime($path, $identity);
+    }
+
+    /**
+     * Best-effort POSIX ACL check via getfacl (when installed). Fail closed if ACL grants write.
+     *
+     * @param array{uid:?int,gid:?int,gids?:list<int>,name:?string} $identity
+     */
+    private function aclGrantsWriteToRuntime(string $path, array $identity): bool
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return false;
+        }
+        $lines = [];
+        $code = 1;
+        exec('getfacl -c -p ' . escapeshellarg($path) . ' 2>/dev/null', $lines, $code);
+        if ($code !== 0 || $lines === []) {
+            return false;
+        }
+        $uid = $identity['uid'];
+        $name = $identity['name'] ?? null;
+        $gids = $identity['gids'] ?? [];
+        $groupNames = [];
+        if (function_exists('posix_getgrgid')) {
+            foreach ($gids as $gid) {
+                $gr = @posix_getgrgid($gid);
+                if (is_array($gr) && isset($gr['name']) && is_string($gr['name'])) {
+                    $groupNames[] = $gr['name'];
+                }
+            }
+        }
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, 'mask::')) {
+                continue;
+            }
+            if (!preg_match('/^(user|group):([^:]*):([rwx\-]+)/', $line, $m)) {
+                continue;
+            }
+            $perms = $m[3];
+            if (!str_contains($perms, 'w')) {
+                continue;
+            }
+            $kind = $m[1];
+            $who = $m[2];
+            if ($kind === 'user') {
+                if ($who === '' && $uid !== null) {
+                    // user:: entry is owner — already covered by unix mode owner check.
+                    continue;
+                }
+                if ($name !== null && $who === $name) {
+                    return true;
+                }
+                if ($uid !== null && ctype_digit($who) && (int) $who === $uid) {
+                    return true;
+                }
+            }
+            if ($kind === 'group') {
+                if ($who === '') {
+                    continue;
+                }
+                if (in_array($who, $groupNames, true)) {
+                    return true;
+                }
+                if (ctype_digit($who) && in_array((int) $who, $gids, true)) {
+                    return true;
+                }
+            }
         }
         return false;
     }

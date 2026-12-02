@@ -48,6 +48,16 @@ final class RollbackService
                 'Manual rollback after a successful update requires --confirm to acknowledge possible loss of later database changes.'
             );
         }
+        $driver = (string) ($config['database']['driver'] ?? 'sqlite');
+        if ($driver === 'mariadb') {
+            $allow = getenv('SECDESK_ALLOW_MARIADB_UPDATE');
+            if (!is_string($allow) || ($allow !== '1' && strcasecmp($allow, 'true') !== 0)) {
+                throw new RuntimeException(
+                    'MariaDB apply/rollback is disabled until verified on a disposable host. '
+                    . 'Use SQLite for updater UAT, or set SECDESK_ALLOW_MARIADB_UPDATE=1 to override.'
+                );
+            }
+        }
 
         $lock = null;
         $ownsLock = false;
