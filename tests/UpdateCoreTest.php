@@ -95,11 +95,12 @@ final class UpdateCoreTest extends TestCase
             'public_key_path' => $pub,
             'privileged_root' => $this->harness->root() . '/var/secdesk-update',
             'drain_seconds' => 1,
-            // Containment: runtime must NOT own the app tree (use nobody in unit tests).
-            'runtime_user' => (string) (getenv('SECDESK_TEST_RUNTIME_USER') ?: 'nobody'),
-            'deploy_user' => (string) (getenv('SECDESK_TEST_DEPLOY_USER') ?: (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
+            // Containment: runtime must NOT own the app tree. Deploy must be the process owner
+            // (CI also exports SECDESK_TEST_DEPLOY_USER for the dual-identity suite — do not reuse it here).
+            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody'),
+            'deploy_user' => (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
                 ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
-                : 'root')),
+                : 'root'),
         ];
         file_put_contents(
             $this->harness->root() . '/config/config.php',

@@ -78,30 +78,29 @@ final class UpdateIdentityLinuxTest extends TestCase
         $import->importUploadedFiles($bundle['zip'], $bundle['manifest'], $bundle['signature'], '0.1.0-alpha.3');
 
         $priv = $harness->root() . '/var/secdesk-update';
-        // Own the harness tree by deploy before provision so ancestor checks see deploy ownership.
+        // Own the harness by deploy; strip group-write so runtime cannot rename/replace via parents.
         $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($harness->root()));
-        $this->runAs(
+        $this->runAs('root', 'chmod -R u+rwX,g-w,o-w ' . escapeshellarg($harness->root()));
+        $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
+        $provision = $this->runAs(
             $deploy,
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' provision'
         );
+        $this->assertSame(0, $provision['code'], $provision['output']);
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/writers.lock'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/maintenance.json'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/.provisioned'));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/recovery-engine.php'));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/health-check.php'));
+        $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
-        $this->runAs('root', 'chmod -R u+rwX ' . escapeshellarg($harness->root() . '/app') . ' '
-            . escapeshellarg($harness->root() . '/bin') . ' '
-            . escapeshellarg($harness->root() . '/public') . ' '
-            . escapeshellarg($harness->root() . '/vendor') . ' '
-            . escapeshellarg($harness->root() . '/config'));
 
         $prepare = $this->runAs(
             $deploy,
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' prepare --version=0.1.0-alpha.3 --offline'
         );
-        $this->assertSame(0, $prepare['code']);
+        $this->assertSame(0, $prepare['code'], $prepare['output']);
         $this->assertStringContainsString('prepared', $prepare['output']);
         $prepared = json_decode($prepare['output'], true);
         $this->assertIsArray($prepared);
