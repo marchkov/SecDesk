@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux UAT backup fix — ephemeral storage exclusion (sessions), private recovery `0700`/`0600`, incomplete point quarantine. **Feature scope frozen.**
+Latest focus: AlmaLinux UAT backup fix on HEAD `decb0c5a0e96b0f9c3a4ad2382ebd503aeb6e534` — ephemeral storage exclusion (sessions), private recovery `0700`/`0600`, incomplete point quarantine. **Feature scope frozen.** CI green: 113 tests, 595 assertions, 0 skipped (PHP 8.4/8.5).
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
