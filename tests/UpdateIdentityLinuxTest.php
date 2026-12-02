@@ -9,7 +9,6 @@ use PHPUnit\Framework\TestCase;
 use SecDesk\Tests\Support\FoundationHarness;
 use SecDesk\Tests\Support\UpdateBundleFactory;
 use SecDesk\Update\OfflinePackageProvider;
-use SecDesk\Update\WriterGate;
 
 /**
  * Linux dual-identity updater acceptance (deploy vs runtime). Skips on Windows / missing sudo users.
@@ -116,22 +115,25 @@ final class UpdateIdentityLinuxTest extends TestCase
         $planId = (string) ($prepared['plan']['id'] ?? '');
         $this->assertNotSame('', $planId);
 
-        $gate = new WriterGate($priv . '/writers.lock');
-        $gate->acquireExclusive(1);
-        $sharedBlocked = $this->runAs(
-            $runtime,
-            'php -r ' . escapeshellarg(
-                '$h=fopen(' . var_export($priv . '/writers.lock', true) . ',"r");'
-                . 'if($h===false){exit(2);}'
-                . 'exit(flock($h, LOCK_SH|LOCK_NB)?0:1);'
-            )
-        );
-        $this->assertSame(1, $sharedBlocked['code']);
+        // Hold exclusive drain as deploy (runner cannot open 0640 deploy:runtime lock in-process).
+        $holder = $this->startExclusiveLockHolder($deploy, $priv . '/writers.lock');
+        try {
+            $sharedBlocked = $this->runAs(
+                $runtime,
+                'php -r ' . escapeshellarg(
+                    '$h=fopen(' . var_export($priv . '/writers.lock', true) . ',"r");'
+                    . 'if($h===false){exit(2);}'
+                    . 'exit(flock($h, LOCK_SH|LOCK_NB)?0:1);'
+                )
+            );
+            $this->assertSame(1, $sharedBlocked['code'], $sharedBlocked['output']);
 
-        // Runtime HTTP/bootstrap must fail closed while exclusive update lock is held.
-        $httpBlocked = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
-        $this->assertSame(1, $httpBlocked['code'], $httpBlocked['output']);
-        $gate->release();
+            // Runtime HTTP/bootstrap must fail closed while exclusive update lock is held.
+            $httpBlocked = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
+            $this->assertSame(1, $httpBlocked['code'], $httpBlocked['output']);
+        } finally {
+            $this->stopProcess($holder);
+        }
 
         $apply = $this->runAs(
             $deploy,
@@ -153,6 +155,49 @@ final class UpdateIdentityLinuxTest extends TestCase
 
         $httpOk = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
         $this->assertSame(0, $httpOk['code'], $httpOk['output']);
+    }
+
+    /**
+     * @return array{proc:resource,pipes:array<int,resource>}
+     */
+    private function startExclusiveLockHolder(string $user, string $lockPath): array
+    {
+        $php = 'php -r ' . escapeshellarg(
+            '$h=fopen(' . var_export($lockPath, true) . ',"r+");'
+            . 'if($h===false){fwrite(STDERR,"open failed"); exit(2);}'
+            . 'if(!flock($h, LOCK_EX)){fwrite(STDERR,"flock failed"); exit(3);}'
+            . 'fwrite(STDOUT,"held\n"); fflush(STDOUT);'
+            . 'sleep(120);'
+        );
+        $cmd = 'sudo -n -u ' . escapeshellarg($user) . ' -- ' . $php;
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = proc_open($cmd, $descriptors, $pipes);
+        $this->assertIsResource($proc);
+        stream_set_blocking($pipes[1], true);
+        $line = fgets($pipes[1]);
+        $this->assertIsString($line);
+        $this->assertStringContainsString('held', $line);
+        return ['proc' => $proc, 'pipes' => $pipes];
+    }
+
+    /**
+     * @param array{proc:resource,pipes:array<int,resource>} $holder
+     */
+    private function stopProcess(array $holder): void
+    {
+        foreach ($holder['pipes'] as $pipe) {
+            if (is_resource($pipe)) {
+                fclose($pipe);
+            }
+        }
+        $status = proc_get_status($holder['proc']);
+        if (!empty($status['running']) && isset($status['pid'])) {
+            // Kill the sudo child process tree.
+            exec('sudo -n kill -TERM -' . (int) $status['pid'] . ' 2>/dev/null');
+            exec('sudo -n kill -TERM ' . (int) $status['pid'] . ' 2>/dev/null');
+        }
+        proc_terminate($holder['proc']);
+        proc_close($holder['proc']);
     }
 
     private function httpProbeCommand(string $root): string

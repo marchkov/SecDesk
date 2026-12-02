@@ -106,7 +106,58 @@ final class UpdateCoreTest extends TestCase
             $this->harness->root() . '/config/config.php',
             '<?php return ' . var_export($config, true) . ';'
         );
+        $this->materializeVendorDirectory();
         return ['config' => $config, 'pdo' => $installed['pdo'], 'bundle' => $bundle];
+    }
+
+    /**
+     * Backup/apply refuse symlink vendor trees; replace harness vendor link with a real copy.
+     */
+    private function materializeVendorDirectory(): void
+    {
+        $vendor = $this->harness->root() . '/vendor';
+        if (!is_link($vendor)) {
+            return;
+        }
+        $target = readlink($vendor);
+        if (!is_string($target) || $target === '') {
+            return;
+        }
+        if (!str_starts_with($target, DIRECTORY_SEPARATOR) && !preg_match('#^[A-Za-z]:[\\\\/]#', $target)) {
+            $target = dirname($vendor) . DIRECTORY_SEPARATOR . $target;
+        }
+        unlink($vendor);
+        if (!is_dir($target)) {
+            mkdir($vendor, 0770, true);
+            file_put_contents($vendor . '/autoload.php', "<?php\n");
+            return;
+        }
+        $this->copyTree($target, $vendor);
+    }
+
+    private function copyTree(string $from, string $to): void
+    {
+        if (!is_dir($to)) {
+            mkdir($to, 0770, true);
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $item) {
+            $dest = $to . DIRECTORY_SEPARATOR . $iterator->getSubPathName();
+            if ($item->isDir()) {
+                if (!is_dir($dest)) {
+                    mkdir($dest, 0770, true);
+                }
+            } else {
+                $dir = dirname($dest);
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0770, true);
+                }
+                copy($item->getPathname(), $dest);
+            }
+        }
     }
 
     #[Group('sqlite')]
