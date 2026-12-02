@@ -6,6 +6,7 @@
 - Extensions: `pdo`, `mbstring`, `openssl`, `json`
 - Engine driver: `pdo_sqlite` and/or `pdo_mysql`
 - Web server DocumentRoot = `public/`
+- HTTPS in production (`security.require_https` / `cookie_secure`); trusted reverse proxies only via explicit `security.trusted_proxies`
 
 ## Bootstrap token
 
@@ -15,7 +16,7 @@ Installation is restricted by a setup token:
 php bin/generate-setup-token.php
 ```
 
-Open `/install`, paste the token, and complete the wizard.
+Open `/install`, paste the token, and complete the wizard. Installer progress is bound to the authorized setup session (not exposed before token validation). Administrator passwords are hashed immediately and never written to disk as plaintext. MariaDB passwords stay in the setup session until finalize/cancel.
 
 ## Wizard steps
 
@@ -23,14 +24,20 @@ Open `/install`, paste the token, and complete the wizard.
 2. PHP/extension checks
 3. Directory permission checks
 4. Database engine selection (SQLite default, MariaDB supported)
-5. Database connection validation (refuses non-empty targets)
-6. Initial administrator (min password length 12, no defaults)
+5. Database connection validation (SQLite probe does not create the target file; refuses non-empty targets; SQLite paths must stay under `storage/` outside `public/`)
+6. Initial administrator (min password length 12, no defaults; password hashed before session persistence)
 7. Language (cs default) / timezone / theme (dark default)
 8. Summary → write config atomically, migrate schema, lock installer
 9. Redirect to `/login`
 
 After success, `storage/install/installed.lock` is written and the setup token is removed. `/install` redirects to login.
 
-## Recovery
+## Concurrency and recovery
 
-Interrupted installs can be resumed from saved `storage/install/state.json`. Concurrency is guarded by `storage/install/install.lock`. Already-installed systems refuse token regeneration and installer finalization.
+- Concurrent installs are guarded by a stable `storage/install/install.lock` flock (the lock file is never unlinked while held).
+- Interrupted installs: incomplete `config.php.tmp` may be removed; existing database files are never deleted automatically. An orphan `config.php` without `installed.lock` must be resolved manually.
+- Already-installed systems refuse token regeneration and installer finalization.
+
+## MariaDB TLS
+
+Remote MariaDB hosts require `ssl_ca` and `ssl_verify=true`. Localhost/`127.0.0.1`/`::1` may omit TLS for development.

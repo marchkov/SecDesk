@@ -75,7 +75,7 @@ final class AuthManager
             return;
         }
         $user = $this->users->findById($state['user_id']);
-        if ($user === null || !(bool) $user['is_active']) {
+        if ($user === null || !UserRepository::isActiveFlag($user['is_active'] ?? 0)) {
             $this->sessions->destroyCurrent();
             $this->user = null;
             return;

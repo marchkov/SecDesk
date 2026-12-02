@@ -6,8 +6,8 @@ PSR-4 autoload (`SecDesk\` → `app/`), PDO + dialect/migration classes. SQL sta
 ## Auth
 `AuthProviderInterface` + `LocalAuthProvider` now; LDAP/OIDC later. `AuthManager` + `SessionManager` + DB `user_sessions`. RBAC roles admin/technician/viewer with permission catalogue including future modules (unpublished).
 ## Installer
-Token-gated multi-step wizard writes `config/config.php` atomically, migrates schema, creates first admin, then locks via `storage/install/installed.lock`.
+Token-gated multi-step wizard; progress bound to the authorized setup session; admin password hashed immediately; stable flock; SQLite paths under `storage/` outside `public/`. Writes `config/config.php` atomically, migrates schema, creates first admin, then locks via `storage/install/installed.lock`.
 ## UI
-Bootstrap 5.3 color modes (`data-bs-theme`) + vanilla JS, local assets only, cs/en dictionaries. Dark is the default theme; light remains selectable. Preferences persist via cookie (pre-login) and `settings.app.theme` (authenticated). Dashboard explicitly states that empty/no-scan is not a security proof.
+Bootstrap 5.3 color modes (`data-bs-theme`) + vanilla JS, local assets only, cs/en dictionaries. Dark/cs are administrator defaults (`settings.*`). Per-user `preferred_theme` / `preferred_locale` override after login; anonymous theme uses cookie. Dashboard explicitly states that empty/no-scan is not a security proof.
 ## Integrations
 Source adapters remain future work (Nessus first, Wazuh later). Preserve provenance and avoid automatic merges on IP/CVE alone.

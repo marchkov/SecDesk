@@ -22,7 +22,8 @@ final class Csrf
 
     public function validate(Request $request): bool
     {
-        $provided = $request->string($this->sessionKey);
+        // CSRF tokens are accepted only from the request body (never query string).
+        $provided = $request->bodyRaw($this->sessionKey);
         $expected = $_SESSION[$this->sessionKey] ?? null;
         return is_string($expected)
             && $provided !== ''

@@ -1,15 +1,20 @@
 # Changelog
 ## Unreleased
 
+### Fixed
+- Foundation review (PR #2): installer SQLite probe no longer creates the target DB; session-bound installer state; hashed admin passwords; stable flock; atomic last-admin protection; HTTPS fail-closed with explicit trusted proxies; portable login-attempt PDO placeholders; body-only secrets/CSRF; hashed session IDs; per-user theme preferences; migration checksum verification.
+
 ### Changed
 - Default application theme is now Dark (Bootstrap 5.3 `data-bs-theme`), including installer and login.
-- Theme switcher available before and after login; cookie persistence for visitors, database persistence for authenticated users.
+- Theme switcher available before and after login; cookie persistence for visitors; per-user preference columns for authenticated users; administrator defaults remain in settings.
 - Reduced custom CSS to neutral Bootstrap-based styling (no gradient backgrounds).
+- Production HTTPS/session Secure cookies fail closed (no silent downgrade).
 
 ### Added
 - 0.1.0-alpha.1 Foundation: web installer, local authentication, RBAC, admin user/settings/audit/database pages.
 - Paired SQLite/MariaDB foundation migrations, MigrationManager, dialect adapters, MariaDB TLS/DSN validation.
 - Migration `002_default_dark_theme` (insert-if-missing; preserves explicit preferences).
+- Migration `003_user_preferences` (`preferred_theme` / `preferred_locale`).
 - Czech/English localization and light/dark themes with persistent preferences.
 - Docs: `docs/installation.md`, `docs/authentication.md`, `docs/deployment.md`.
 

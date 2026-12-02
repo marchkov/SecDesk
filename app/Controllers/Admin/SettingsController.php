@@ -52,17 +52,16 @@ final class SettingsController
         if (!$this->csrf->validate($request)) {
             throw new AuthorizationException('CSRF');
         }
-        $locale = in_array($request->string('locale'), ['cs', 'en'], true)
-            ? $request->string('locale') : 'cs';
-        $theme = Theme::normalize($request->string('theme', Theme::DEFAULT));
-        $timezone = $request->string('timezone', 'UTC') ?: 'UTC';
+        $locale = in_array($request->bodyString('locale'), ['cs', 'en'], true)
+            ? $request->bodyString('locale') : 'cs';
+        $theme = Theme::normalize($request->bodyString('theme', Theme::DEFAULT));
+        $timezone = $request->bodyString('timezone', 'UTC') ?: 'UTC';
         $this->settings->set('app.locale', $locale);
         $this->settings->set('app.theme', $theme);
         $this->settings->set('app.timezone', $timezone);
         $_SESSION['locale'] = $locale;
         $_SESSION['theme'] = $theme;
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443');
+        $https = \SecDesk\Support\Https::isSecure($_SERVER, []);
         Theme::persistCookie($theme, $https);
         $this->audit->write(
             $this->auth->userId(),

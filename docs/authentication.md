@@ -18,11 +18,13 @@
 
 ## Sessions
 
+- Strict session mode (`session.use_strict_mode`)
 - Session ID regeneration on login
-- Secure / HttpOnly / SameSite cookies
-- Idle timeout default 30 minutes
-- Absolute timeout default 8 hours
-- DB-backed `user_sessions` for revocation
+- Secure cookies fail closed when `cookie_secure`/`require_https` is enabled (no silent HTTP downgrade)
+- Trusted reverse proxies only via explicit `security.trusted_proxies`
+- HttpOnly / SameSite cookies; `Cache-Control: no-store` on responses
+- Idle timeout default 30 minutes; absolute timeout default 8 hours
+- DB-backed `user_sessions` stores hashed session IDs; optional IP/UA binding
 - Password reset, deactivate, or security-relevant role change revokes sessions
 
 ## Themes
@@ -31,8 +33,8 @@
 - Default theme is **dark** for new installs, new users and visitors without a preference
 - Theme switcher is available on installer, login and authenticated pages
 - Pre-login preference is stored in the `secdesk_theme` cookie
-- Authenticated preference is stored in `settings.app.theme`
-- Resolution order: cookie → session → database → config → dark
+- Authenticated individual preference is stored on the user (`preferred_theme` / `preferred_locale`); administrator defaults remain in `settings.app.theme`
+- Resolution order: cookie → session → user preference → admin default → config → dark
 - Existing explicit preferences are preserved (migration `002_default_dark_theme` uses insert-if-missing)
 
 ## RBAC

@@ -60,21 +60,64 @@ final class Request
         return $this->method === 'POST';
     }
 
+    /**
+     * Non-sensitive input: body first, then query. Values are trimmed.
+     */
     public function input(string $key, mixed $default = null): mixed
     {
         return $this->body[$key] ?? $this->query[$key] ?? $default;
     }
 
+    /**
+     * Trimmed string from body or query (never for passwords/tokens).
+     */
     public function string(string $key, string $default = ''): string
     {
         $value = $this->input($key, $default);
         return is_scalar($value) ? trim((string) $value) : $default;
     }
 
+    /**
+     * Trimmed string accepted only from the request body.
+     */
+    public function bodyString(string $key, string $default = ''): string
+    {
+        $value = $this->body[$key] ?? $default;
+        return is_scalar($value) ? trim((string) $value) : $default;
+    }
+
+    /**
+     * Exact body value without trimming (passwords, setup tokens, CSRF).
+     */
+    public function bodyRaw(string $key, string $default = ''): string
+    {
+        $value = $this->body[$key] ?? null;
+        if ($value === null) {
+            return $default;
+        }
+        return is_scalar($value) ? (string) $value : $default;
+    }
+
+    /**
+     * Password / secret from body only; preserves exact bytes (no trim).
+     */
+    public function password(string $key, string $default = ''): string
+    {
+        return $this->bodyRaw($key, $default);
+    }
+
     public function ip(): string
     {
         $ip = $this->server['REMOTE_ADDR'] ?? '0.0.0.0';
         return is_string($ip) ? $ip : '0.0.0.0';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function server(): array
+    {
+        return $this->server;
     }
 
     public function userAgent(): string
@@ -95,5 +138,23 @@ final class Request
     public function body(): array
     {
         return $this->body;
+    }
+
+    /**
+     * Safe internal redirect path from body only (relative, same-origin path).
+     */
+    public function safeRedirectPath(string $key = 'redirect', string $fallback = '/'): string
+    {
+        $redirect = $this->bodyString($key);
+        if (
+            $redirect !== ''
+            && str_starts_with($redirect, '/')
+            && !str_starts_with($redirect, '//')
+            && !str_contains($redirect, '\\')
+            && !str_contains($redirect, "\0")
+        ) {
+            return $redirect;
+        }
+        return $fallback;
     }
 }

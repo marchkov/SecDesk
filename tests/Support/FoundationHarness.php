@@ -38,7 +38,7 @@ final class FoundationHarness
     }
 
     /**
-     * @return array{installer:InstallerService,pdo:PDO,config:array<string,mixed>}
+     * @return array{installer:InstallerService,pdo:PDO,config:array<string,mixed>,token:string}
      */
     public function installSqlite(
         string $adminUser = 'AdminUser',
@@ -47,6 +47,7 @@ final class FoundationHarness
         $installer = $this->installer();
         $token = $installer->generateSetupToken();
         $dbPath = $this->root . '/storage/database/app.sqlite';
+        $hasher = new PasswordHasher();
         $state = [
             'step' => 8,
             'database' => [
@@ -64,7 +65,7 @@ final class FoundationHarness
             'admin' => [
                 'username' => $adminUser,
                 'display_name' => 'Admin User',
-                'password' => $adminPass,
+                'password_hash' => $hasher->hash($adminPass),
             ],
             'app' => [
                 'locale' => 'cs',
@@ -93,13 +94,19 @@ final class FoundationHarness
         if (!is_string($host) || $host === '' || !is_string($database) || $database === '' || !is_string($username) || $username === '') {
             return null;
         }
+
+        // Destructive cleanup is isolated to disposable test/CI database names only.
+        if (preg_match('/(test|ci|secdesk)/i', $database) !== 1) {
+            throw new \RuntimeException(
+                'Refusing MariaDB test cleanup: database name must contain test, ci, or secdesk.'
+            );
+        }
+
         $port = getenv('SECDESK_MARIADB_PORT');
         $password = getenv('SECDESK_MARIADB_PASSWORD');
         $installer = $this->installer();
         $installer->generateSetupToken();
 
-        // Use a unique database name suffix via table cleanup on shared DB:
-        // drop foundation tables if present for a clean install test schema.
         $factory = new ConnectionFactory();
         $pdo = $factory->createMariadb([
             'host' => $host,
@@ -113,6 +120,7 @@ final class FoundationHarness
             $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
         }
 
+        $hasher = new PasswordHasher();
         $state = [
             'step' => 8,
             'database' => [
@@ -130,7 +138,7 @@ final class FoundationHarness
             'admin' => [
                 'username' => $adminUser,
                 'display_name' => 'Admin User',
-                'password' => $adminPass,
+                'password_hash' => $hasher->hash($adminPass),
             ],
             'app' => [
                 'locale' => 'cs',
@@ -154,13 +162,18 @@ final class FoundationHarness
     private function mirrorProject(string $target): void
     {
         $src = dirname(__DIR__, 2);
-        foreach (['app', 'database', 'lang', 'config', 'bin'] as $dir) {
+        foreach (['app', 'database', 'lang', 'bin'] as $dir) {
             $this->copyTree($src . '/' . $dir, $target . '/' . $dir);
         }
-        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install'] as $dir) {
+        mkdir($target . '/config', 0770, true);
+        copy($src . '/config/config.example.php', $target . '/config/config.example.php');
+        if (is_file($src . '/config/.htaccess')) {
+            copy($src . '/config/.htaccess', $target . '/config/.htaccess');
+        }
+        // Never copy a real config.php into the disposable harness root.
+        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public'] as $dir) {
             mkdir($target . '/' . $dir, 0770, true);
         }
-        copy($src . '/config/config.example.php', $target . '/config/config.example.php');
     }
 
     private function copyTree(string $from, string $to): void

@@ -39,6 +39,7 @@ final class MigrationManager
         $files = glob($dir . '/*.php') ?: [];
         sort($files, SORT_STRING);
         $migrations = [];
+        $seenVersions = [];
         foreach ($files as $file) {
             /** @var mixed $definition */
             $definition = require $file;
@@ -51,6 +52,10 @@ final class MigrationManager
             if (!is_int($version) || !is_string($name) || !is_array($sql) || $sql === []) {
                 throw new RuntimeException(sprintf('Malformed migration: %s', $file));
             }
+            if (isset($seenVersions[$version])) {
+                throw new RuntimeException(sprintf('Duplicate migration version %d.', $version));
+            }
+            $seenVersions[$version] = true;
             /** @var list<string> $statements */
             $statements = array_values(array_map(static fn ($s): string => (string) $s, $sql));
             $migrations[] = [
@@ -112,16 +117,58 @@ final class MigrationManager
     }
 
     /**
+     * Verify every applied migration against definitions: checksums, gaps, unknowns.
+     *
+     * @param list<array{version:int,name:string,checksum:string,sql:list<string>,path:string}> $defined
+     */
+    public function verifyApplied(PDO $pdo, array $defined): void
+    {
+        $applied = $this->listApplied($pdo);
+        $byVersion = [];
+        foreach ($defined as $migration) {
+            $byVersion[$migration['version']] = $migration;
+        }
+
+        $previous = 0;
+        foreach ($applied as $row) {
+            $version = (int) $row['version'];
+            if ($version !== $previous + 1) {
+                throw new RuntimeException(sprintf(
+                    'Applied migration gap detected between %d and %d.',
+                    $previous,
+                    $version
+                ));
+            }
+            if (!isset($byVersion[$version])) {
+                throw new RuntimeException(sprintf(
+                    'Unknown applied migration version %d is not present in definitions.',
+                    $version
+                ));
+            }
+            if (!hash_equals($byVersion[$version]['checksum'], (string) $row['checksum'])) {
+                throw new RuntimeException(sprintf(
+                    'Migration %d checksum mismatch; refusing to continue.',
+                    $version
+                ));
+            }
+            $previous = $version;
+        }
+    }
+
+    /**
      * @return list<int> Applied versions in this call
      */
     public function applyPending(PDO $pdo, string $driver): array
     {
         $dialect = $driver === 'sqlite' ? new SqliteDialect() : new MariadbDialect();
         $this->ensureMigrationsTable($pdo, $dialect);
+        $defined = $this->loadMigrations($driver);
+        $this->verifyApplied($pdo, $defined);
+
         $appliedVersions = [];
         $current = $this->currentVersion($pdo);
 
-        foreach ($this->loadMigrations($driver) as $migration) {
+        foreach ($defined as $migration) {
             if ($migration['version'] <= $current) {
                 continue;
             }
@@ -227,7 +274,11 @@ final class MigrationManager
             if (!is_array($definition) || !isset($definition['version'], $definition['name'])) {
                 throw new RuntimeException(sprintf('Invalid migration registry entry: %s', $file));
             }
-            $index[(int) $definition['version']] = (string) $definition['name'];
+            $version = (int) $definition['version'];
+            if (isset($index[$version])) {
+                throw new RuntimeException(sprintf('Duplicate migration version %d in %s.', $version, $dir));
+            }
+            $index[$version] = (string) $definition['name'];
         }
         ksort($index);
         return $index;

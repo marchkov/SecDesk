@@ -30,12 +30,25 @@ final class SessionManager
         if (!in_array($sameSite, ['Lax', 'Strict', 'None'], true)) {
             $sameSite = 'Lax';
         }
+
+        // Strict session mode: reject uninitialized session IDs.
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_trans_sid', '0');
+        ini_set('session.cookie_httponly', '1');
+
         $preferSecure = (bool) ($securityConfig['cookie_secure'] ?? true);
+        // Never silently downgrade: if Secure is preferred, require HTTPS detection.
+        if ($preferSecure && !$https) {
+            throw new \RuntimeException(
+                'Refusing to start a session without Secure cookies while cookie_secure is enabled.'
+            );
+        }
+
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/',
-            // Honor configured preference, but never mark Secure on plain HTTP.
-            'secure' => $preferSecure ? $https : false,
+            'secure' => $preferSecure,
             'httponly' => (bool) ($securityConfig['cookie_httponly'] ?? true),
             'samesite' => $sameSite,
         ]);
@@ -65,6 +78,8 @@ final class SessionManager
         $_SESSION['last_seen_at'] = $now->format('Y-m-d H:i:s');
         $_SESSION['absolute_expires_at'] = $now->modify('+' . $absolute . ' seconds')->format('Y-m-d H:i:s');
         $_SESSION['auth_provider'] = 'local';
+        $_SESSION['bound_ip'] = $request->ip();
+        $_SESSION['bound_ua'] = $request->userAgent();
 
         $this->sessions->create(
             (int) $user['id'],
@@ -123,6 +138,17 @@ final class SessionManager
         $row = $this->sessions->findActive($sessionId);
         if ($row === null) {
             return ['valid' => false, 'user_id' => $userId, 'reason' => 'revoked'];
+        }
+
+        $bindIp = (bool) ($this->securityConfig['session_bind_ip'] ?? true);
+        $bindUa = (bool) ($this->securityConfig['session_bind_user_agent'] ?? true);
+        if ($bindIp && isset($_SESSION['bound_ip']) && (string) $_SESSION['bound_ip'] !== $request->ip()) {
+            $this->sessions->revoke($sessionId);
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'ip_mismatch'];
+        }
+        if ($bindUa && isset($_SESSION['bound_ua']) && (string) $_SESSION['bound_ua'] !== $request->userAgent()) {
+            $this->sessions->revoke($sessionId);
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'ua_mismatch'];
         }
 
         $now = Clock::nowUtc();

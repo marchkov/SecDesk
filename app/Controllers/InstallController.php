@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace SecDesk\Controllers;
 
 use SecDesk\Auth\Csrf;
+use SecDesk\Auth\PasswordHasher;
 use SecDesk\Http\Request;
 use SecDesk\Http\Response;
+use SecDesk\Repositories\UserRepository;
 use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
@@ -20,6 +22,7 @@ final class InstallController
         private readonly View $view,
         private readonly Csrf $csrf,
         private readonly Translator $translator,
+        private readonly PasswordHasher $hasher,
     ) {
     }
 
@@ -30,48 +33,53 @@ final class InstallController
         }
 
         $this->installer->recoverInterrupted();
-        $state = $this->installer->readState();
-        $step = (int) ($state['step'] ?? 1);
+
+        $authorized = !empty($_SESSION['setup_token_ok']);
+        $state = $authorized ? $this->installer->readSessionState() : ['step' => 1, 'authorized' => false];
+        $step = $authorized ? (int) ($state['step'] ?? 2) : 1;
 
         if ($request->isPost()) {
             if (!$this->csrf->validate($request)) {
-                return $this->page($step, $state, [$this->translator->get('csrf.invalid')]);
+                return $this->page($step, $this->publicState($state, $authorized), [$this->translator->get('csrf.invalid')]);
             }
             try {
-                return $this->process($request, $state, $step);
+                return $this->process($request, $state, $step, $authorized);
             } catch (Throwable $exception) {
-                return $this->page($step, $state, [$this->safeMessage($exception)]);
+                return $this->page($step, $this->publicState($state, $authorized), [$this->safeMessage($exception)]);
             }
         }
 
-        return $this->page($step, $state);
+        return $this->page($step, $this->publicState($state, $authorized));
     }
 
     /**
      * @param array<string, mixed> $state
      */
-    private function process(Request $request, array $state, int $step): Response
+    private function process(Request $request, array $state, int $step, bool $authorized): Response
     {
-        if ($step === 1) {
-            $token = $request->string('setup_token');
+        if ($step === 1 || !$authorized) {
+            $token = $request->bodyRaw('setup_token');
             if (!$this->installer->validateSetupToken($token)) {
-                return $this->page(1, $state, ['Invalid setup token.']);
+                return $this->page(1, ['step' => 1], ['Invalid setup token.']);
             }
             $_SESSION['setup_token_ok'] = true;
-            $state['step'] = 2;
-            $this->installer->writeState($state);
+            $state = ['step' => 2, 'authorized' => true];
+            $this->installer->writeSessionState($state);
             return Response::redirect('/install');
         }
 
-        if (empty($_SESSION['setup_token_ok'])) {
-            $state['step'] = 1;
-            $this->installer->writeState($state);
-            return Response::redirect('/install');
-        }
-
-        if ($request->string('direction') === 'back') {
+        if ($request->bodyString('direction') === 'back') {
             $state['step'] = max(1, $step - 1);
-            $this->installer->writeState($state);
+            if ((int) $state['step'] === 1) {
+                $this->installer->clearSessionState();
+                return Response::redirect('/install');
+            }
+            $this->installer->writeSessionState($this->installer->scrubCredentials($state));
+            return Response::redirect('/install');
+        }
+
+        if ($request->bodyString('action') === 'cancel') {
+            $this->installer->clearSessionState();
             return Response::redirect('/install');
         }
 
@@ -79,7 +87,7 @@ final class InstallController
             case 2:
                 foreach ($this->installer->phpRequirementChecks() as $check) {
                     if (!$check['ok']) {
-                        return $this->page(2, $state, ['Requirements failed: ' . $check['label']]);
+                        return $this->page(2, $this->publicState($state, true), ['Requirements failed: ' . $check['label']]);
                     }
                 }
                 $state['step'] = 3;
@@ -87,15 +95,15 @@ final class InstallController
             case 3:
                 foreach ($this->installer->permissionChecks() as $check) {
                     if (!$check['ok']) {
-                        return $this->page(3, $state, ['Not writable: ' . $check['path']]);
+                        return $this->page(3, $this->publicState($state, true), ['Not writable: ' . $check['path']]);
                     }
                 }
                 $state['step'] = 4;
                 break;
             case 4:
-                $driver = $request->string('driver', 'sqlite');
+                $driver = $request->bodyString('driver', 'sqlite');
                 if (!in_array($driver, ['sqlite', 'mariadb'], true)) {
-                    return $this->page(4, $state, ['Unsupported database driver.']);
+                    return $this->page(4, $this->publicState($state, true), ['Unsupported database driver.']);
                 }
                 $state['database'] = ['driver' => $driver];
                 $state['step'] = 5;
@@ -103,10 +111,11 @@ final class InstallController
             case 5:
                 $driver = (string) (($state['database']['driver'] ?? 'sqlite'));
                 if ($driver === 'sqlite') {
-                    $path = $request->string(
+                    $path = $request->bodyString(
                         'sqlite_path',
                         dirname(__DIR__, 2) . '/storage/database/secdesk.sqlite'
                     );
+                    $path = $this->installer->validateSqlitePath($path);
                     $state['database'] = [
                         'driver' => 'sqlite',
                         'sqlite' => ['path' => $path],
@@ -126,16 +135,16 @@ final class InstallController
                             'path' => dirname(__DIR__, 2) . '/storage/database/secdesk.sqlite',
                         ],
                         'mariadb' => [
-                            'host' => $request->string('host', '127.0.0.1'),
-                            'port' => (int) $request->string('port', '3306'),
-                            'database' => $request->string('database'),
-                            'username' => $request->string('username'),
-                            'password' => $request->string('password'),
+                            'host' => $request->bodyString('host', '127.0.0.1'),
+                            'port' => (int) $request->bodyString('port', '3306'),
+                            'database' => $request->bodyString('database'),
+                            'username' => $request->bodyString('username'),
+                            'password' => $request->password('password'),
                             'charset' => 'utf8mb4',
-                            'ssl_ca' => $request->string('ssl_ca') ?: null,
-                            'ssl_cert' => $request->string('ssl_cert') ?: null,
-                            'ssl_key' => $request->string('ssl_key') ?: null,
-                            'ssl_verify' => $request->string('ssl_verify', '1') === '1',
+                            'ssl_ca' => $request->bodyString('ssl_ca') ?: null,
+                            'ssl_cert' => $request->bodyString('ssl_cert') ?: null,
+                            'ssl_key' => $request->bodyString('ssl_key') ?: null,
+                            'ssl_verify' => $request->bodyString('ssl_verify', '1') === '1',
                         ],
                     ];
                 }
@@ -143,44 +152,64 @@ final class InstallController
                 $state['step'] = 6;
                 break;
             case 6:
-                $password = $request->string('password');
-                $confirm = $request->string('password_confirm');
-                if (strlen($password) < 12) {
-                    return $this->page(6, $state, ['Password must be at least 12 characters.']);
-                }
+                $password = $request->password('password');
+                $confirm = $request->password('password_confirm');
                 if ($password !== $confirm) {
-                    return $this->page(6, $state, ['Password confirmation does not match.']);
+                    return $this->page(6, $this->publicState($state, true), ['Password confirmation does not match.']);
+                }
+                try {
+                    $username = UserRepository::assertValidUsername($request->bodyString('username'));
+                    $displayName = UserRepository::assertValidDisplayName($request->bodyString('display_name'));
+                    $passwordHash = $this->hasher->hash($password);
+                } catch (\InvalidArgumentException $exception) {
+                    return $this->page(6, $this->publicState($state, true), [$exception->getMessage()]);
                 }
                 $state['admin'] = [
-                    'username' => $request->string('username'),
-                    'display_name' => $request->string('display_name'),
-                    'password' => $password,
+                    'username' => $username,
+                    'display_name' => $displayName,
+                    'password_hash' => $passwordHash,
                 ];
-                if ($state['admin']['username'] === '' || $state['admin']['display_name'] === '') {
-                    return $this->page(6, $state, ['Username and display name are required.']);
-                }
+                unset($password, $confirm, $passwordHash);
                 $state['step'] = 7;
                 break;
             case 7:
                 $state['app'] = [
-                    'locale' => in_array($request->string('locale', 'cs'), ['cs', 'en'], true)
-                        ? $request->string('locale', 'cs') : 'cs',
-                    'timezone' => $request->string('timezone', 'UTC') ?: 'UTC',
-                    'theme' => Theme::normalize($request->string('theme', Theme::DEFAULT)),
-                    'url' => $request->string('url', ''),
+                    'locale' => in_array($request->bodyString('locale', 'cs'), ['cs', 'en'], true)
+                        ? $request->bodyString('locale', 'cs') : 'cs',
+                    'timezone' => $request->bodyString('timezone', 'UTC') ?: 'UTC',
+                    'theme' => Theme::normalize($request->bodyString('theme', Theme::DEFAULT)),
+                    'url' => $request->bodyString('url', ''),
                 ];
                 $state['step'] = 8;
                 break;
             case 8:
                 $this->installer->finalize($state);
-                unset($_SESSION['setup_token_ok']);
+                $this->installer->clearSessionState();
                 return Response::redirect('/login');
             default:
                 $state['step'] = 1;
         }
 
-        $this->installer->writeState($state);
+        $this->installer->writeSessionState($state);
         return Response::redirect('/install');
+    }
+
+    /**
+     * Strip secrets before rendering views.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
+    private function publicState(array $state, bool $authorized): array
+    {
+        if (!$authorized) {
+            return ['step' => 1];
+        }
+        $public = $this->installer->scrubCredentials($state);
+        if (isset($public['admin']['password_hash'])) {
+            $public['admin']['password_hash'] = '[set]';
+        }
+        return $public;
     }
 
     /**
@@ -194,8 +223,8 @@ final class InstallController
             'state' => $state,
             'errors' => $errors,
             'csrf' => $this->csrf->token(),
-            'requirements' => $this->installer->phpRequirementChecks(),
-            'permissions' => $this->installer->permissionChecks(),
+            'requirements' => $step >= 2 ? $this->installer->phpRequirementChecks() : [],
+            'permissions' => $step >= 3 ? $this->installer->permissionChecks() : [],
             'authUser' => null,
             'theme' => Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
@@ -206,10 +235,26 @@ final class InstallController
     private function safeMessage(Throwable $exception): string
     {
         $message = $exception->getMessage();
-        // Never echo connection strings/passwords; keep generic for unexpected PDO issues.
-        if (str_contains(strtolower($message), 'password') || str_contains(strtolower($message), 'sqlstate')) {
+        $lower = strtolower($message);
+        if (str_contains($lower, 'password') || str_contains($lower, 'sqlstate') || str_contains($lower, 'credentials')) {
             return 'Database configuration failed. Check settings and try again.';
         }
-        return $message;
+        // Known installer validation messages are safe to surface.
+        if (
+            str_starts_with($message, 'SQLite')
+            || str_starts_with($message, 'MariaDB')
+            || str_starts_with($message, 'Remote MariaDB')
+            || str_starts_with($message, 'Incomplete')
+            || str_starts_with($message, 'Another installation')
+            || str_starts_with($message, 'Administrator')
+            || str_starts_with($message, 'Username')
+            || str_starts_with($message, 'Display name')
+            || str_starts_with($message, 'Unsupported')
+            || str_starts_with($message, 'Cannot')
+            || str_starts_with($message, 'Application is already')
+        ) {
+            return $message;
+        }
+        return 'Installation failed. Check logs and try again.';
     }
 }

@@ -49,7 +49,7 @@ final class AuthController
             ], 'layouts/auth'), 400);
         }
 
-        $ok = $this->auth->attempt($request->string('username'), $request->string('password'), $request);
+        $ok = $this->auth->attempt($request->bodyString('username'), $request->password('password'), $request);
         if (!$ok) {
             return Response::html($this->view->render('auth/login', [
                 'csrf' => $this->csrf->token(),

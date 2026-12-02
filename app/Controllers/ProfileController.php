@@ -54,9 +54,9 @@ final class ProfileController
         if (!$this->csrf->validate($request)) {
             throw new AuthorizationException('CSRF');
         }
-        $current = $request->string('current_password');
-        $new = $request->string('new_password');
-        $confirm = $request->string('confirm_password');
+        $current = $request->password('current_password');
+        $new = $request->password('new_password');
+        $confirm = $request->password('confirm_password');
         if (!$this->hasher->verify($current, (string) $user['password_hash'])) {
             $_SESSION['flash_error'] = $this->translator->get('auth.failed');
             return Response::redirect('/profile');

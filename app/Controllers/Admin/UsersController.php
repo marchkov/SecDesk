@@ -58,20 +58,20 @@ final class UsersController
         $this->authorize();
         $this->requireCsrf($request);
         try {
-            $password = $request->string('password');
+            $password = $request->password('password');
             if (strlen($password) < 12) {
                 throw new \InvalidArgumentException('Password must be at least 12 characters.');
             }
-            $role = $request->string('role', Role::VIEWER);
+            $role = $request->bodyString('role', Role::VIEWER);
             if (!Role::isValid($role)) {
                 throw new \InvalidArgumentException('Invalid role.');
             }
             $user = $this->users->create(
-                $request->string('username'),
-                $request->string('display_name'),
+                $request->bodyString('username'),
+                $request->bodyString('display_name'),
                 $this->hasher->hash($password),
                 $role,
-                $request->string('is_active', '1') === '1'
+                $request->bodyString('is_active', '1') === '1'
             );
             $this->audit->write(
                 $this->auth->userId(),
@@ -97,16 +97,20 @@ final class UsersController
             if ($target === null) {
                 throw new \RuntimeException('User not found.');
             }
-            $role = $request->string('role');
-            $active = $request->string('is_active', '0') === '1';
+            $role = $request->bodyString('role');
+            $active = $request->bodyString('is_active', '0') === '1';
             if (!Role::isValid($role)) {
                 throw new \InvalidArgumentException('Invalid role.');
             }
-            $this->guardLastAdmin($target, $role, $active);
-            $this->users->updateProfile($id, $request->string('display_name'), $role, $active);
+            $this->users->updateProfileGuardingLastAdmin(
+                $id,
+                $request->bodyString('display_name'),
+                $role,
+                $active
+            );
             if (
                 ((string) $target['role'] !== $role)
-                || ((bool) $target['is_active'] !== $active)
+                || (UserRepository::isActiveFlag($target['is_active']) !== $active)
             ) {
                 $this->sessions->revokeAllForUser($id);
             }
@@ -120,7 +124,11 @@ final class UsersController
             );
             $_SESSION['flash'] = $this->translator->get('users.updated');
         } catch (Throwable $exception) {
-            $_SESSION['flash_error'] = $exception->getMessage();
+            $message = $exception->getMessage();
+            if (str_contains($message, 'last active administrator')) {
+                $message = $this->translator->get('users.last_admin');
+            }
+            $_SESSION['flash_error'] = $message;
         }
         return Response::redirect('/admin/users');
     }
@@ -130,7 +138,7 @@ final class UsersController
         $this->authorize();
         $this->requireCsrf($request);
         try {
-            $password = $request->string('password');
+            $password = $request->password('password');
             if (strlen($password) < 12) {
                 throw new \InvalidArgumentException('Password must be at least 12 characters.');
             }
@@ -164,23 +172,6 @@ final class UsersController
         );
         $_SESSION['flash'] = $this->translator->get('users.updated');
         return Response::redirect('/admin/users');
-    }
-
-    /**
-     * @param array<string, mixed> $target
-     */
-    private function guardLastAdmin(array $target, string $newRole, bool $active): void
-    {
-        if ((string) $target['role'] !== Role::ADMIN || !(bool) $target['is_active']) {
-            return;
-        }
-        $demoting = $newRole !== Role::ADMIN || !$active;
-        if (!$demoting) {
-            return;
-        }
-        if ($this->users->countActiveAdmins() <= 1) {
-            throw new \RuntimeException($this->translator->get('users.last_admin'));
-        }
     }
 
     private function authorize(): void

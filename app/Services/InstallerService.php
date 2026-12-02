@@ -16,6 +16,8 @@ use SecDesk\Support\Clock;
 
 final class InstallerService
 {
+    public const SESSION_KEY = 'secdesk_install';
+
     public function __construct(
         private readonly string $root,
         private readonly ConnectionFactory $connections,
@@ -38,11 +40,6 @@ final class InstallerService
     public function tokenPath(): string
     {
         return $this->installDir() . '/setup.token';
-    }
-
-    public function statePath(): string
-    {
-        return $this->installDir() . '/state.json';
     }
 
     public function concurrencyLockPath(): string
@@ -87,39 +84,49 @@ final class InstallerService
     }
 
     /**
+     * Session-bound installer state (authorized setup session only).
+     *
      * @return array<string, mixed>
      */
-    public function readState(): array
+    public function readSessionState(): array
     {
-        if (!is_file($this->statePath())) {
-            return ['step' => 1];
-        }
-        $decoded = json_decode((string) file_get_contents($this->statePath()), true);
-        return is_array($decoded) ? $decoded : ['step' => 1];
+        $state = $_SESSION[self::SESSION_KEY] ?? null;
+        return is_array($state) ? $state : ['step' => 1, 'authorized' => false];
     }
 
     /**
      * @param array<string, mixed> $state
      */
-    public function writeState(array $state): void
+    public function writeSessionState(array $state): void
     {
-        $this->ensureInstallDir();
-        $json = json_encode($state, JSON_PRETTY_PRINT);
-        if (!is_string($json)) {
-            throw new RuntimeException('Unable to encode installer state.');
+        $_SESSION[self::SESSION_KEY] = $state;
+    }
+
+    public function clearSessionState(): void
+    {
+        unset($_SESSION[self::SESSION_KEY], $_SESSION['setup_token_ok']);
+    }
+
+    /**
+     * Remove temporary DB credentials from session state after success/cancel.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
+    public function scrubCredentials(array $state): array
+    {
+        if (isset($state['database']['mariadb']['password'])) {
+            $state['database']['mariadb']['password'] = '';
         }
-        $temp = $this->statePath() . '.tmp';
-        if (file_put_contents($temp, $json, LOCK_EX) === false) {
-            throw new RuntimeException('Unable to write installer state.');
-        }
-        rename($temp, $this->statePath());
-        @chmod($this->statePath(), 0640);
+        unset($state['admin']['password'], $state['admin']['password_plain']);
+        return $state;
     }
 
     public function acquireConcurrencyLock(): void
     {
         $this->ensureInstallDir();
         $path = $this->concurrencyLockPath();
+        // Stable lock inode: create once, never unlink while a holder may exist.
         $fh = fopen($path, 'c+');
         if ($fh === false) {
             throw new RuntimeException('Unable to open installer lock.');
@@ -128,10 +135,33 @@ final class InstallerService
             fclose($fh);
             throw new RuntimeException('Another installation process is already running.');
         }
-        // Keep lock for process lifetime via static reference.
         $GLOBALS['__secdesk_install_lock'] = $fh;
+        ftruncate($fh, 0);
         fwrite($fh, (string) getmypid());
         fflush($fh);
+    }
+
+    /**
+     * Safe interrupted-install recovery: never unlinks the flock file, never deletes databases.
+     */
+    public function recoverInterrupted(): void
+    {
+        if ($this->isInstalled()) {
+            return;
+        }
+
+        // Remove incomplete atomic config write leftovers only.
+        $tmpConfig = $this->root . '/config/config.php.tmp';
+        if (is_file($tmpConfig)) {
+            @unlink($tmpConfig);
+        }
+
+        // Orphan config.php without installed.lock is incomplete — refuse silent DB deletion.
+        $configPath = $this->root . '/config/config.php';
+        if (is_file($configPath) && !is_file($this->lockPath())) {
+            // Leave config in place for operator inspection; surface via exception on finalize.
+            return;
+        }
     }
 
     /**
@@ -185,39 +215,107 @@ final class InstallerService
     }
 
     /**
+     * Validate SQLite path: outside public document root, parent writable, no overwrite of non-empty DB.
+     * Does not create the database file.
+     */
+    public function validateSqlitePath(string $path): string
+    {
+        $path = trim($path);
+        if ($path === '') {
+            throw new RuntimeException('SQLite path is required.');
+        }
+        if (str_contains($path, "\0")) {
+            throw new RuntimeException('Invalid SQLite path.');
+        }
+
+        $publicRoot = $this->normalizePath($this->root . '/public');
+        $storageRoot = $this->normalizePath($this->root . '/storage');
+
+        $parent = dirname($path);
+        if (!is_dir($parent) && !mkdir($parent, 0770, true) && !is_dir($parent)) {
+            throw new RuntimeException('Unable to create SQLite parent directory.');
+        }
+        if (!is_writable($parent)) {
+            throw new RuntimeException('SQLite parent directory is not writable.');
+        }
+
+        $resolvedParent = realpath($parent);
+        if ($resolvedParent === false) {
+            throw new RuntimeException('Unable to resolve SQLite parent directory.');
+        }
+        $resolvedParent = $this->normalizePath($resolvedParent);
+        $candidate = $this->normalizePath($resolvedParent . '/' . basename($path));
+
+        if (str_starts_with($candidate, $publicRoot . '/') || $candidate === $publicRoot) {
+            throw new RuntimeException('SQLite database path must stay outside the public document root.');
+        }
+        if (!str_starts_with($candidate, $storageRoot . '/')) {
+            throw new RuntimeException('SQLite database path must be under storage/.');
+        }
+
+        if (is_file($candidate) && filesize($candidate) > 0) {
+            throw new RuntimeException('SQLite database file already exists and is not empty. Refusing overwrite.');
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Probe database without creating a lasting SQLite target file.
+     *
      * @param array<string, mixed> $databaseConfig
      */
-    public function validateDatabaseConnection(array $databaseConfig): PDO
+    public function validateDatabaseConnection(array $databaseConfig): void
     {
         $driver = (string) ($databaseConfig['driver'] ?? '');
         if ($driver === 'sqlite') {
             $path = (string) ($databaseConfig['sqlite']['path'] ?? '');
-            if ($path !== '' && is_file($path) && filesize($path) > 0) {
-                throw new RuntimeException('SQLite database file already exists and is not empty. Refusing overwrite.');
+            $this->validateSqlitePath($path);
+            // Connectivity probe uses a temporary throwaway file, never the target path.
+            $probe = $this->installDir() . '/.sqlite-probe-' . bin2hex(random_bytes(4));
+            try {
+                $pdo = $this->connections->createSqlite(['path' => $probe]);
+                $pdo->query('SELECT 1');
+            } finally {
+                foreach ([$probe, $probe . '-wal', $probe . '-shm'] as $file) {
+                    if (is_file($file)) {
+                        @unlink($file);
+                    }
+                }
             }
+            return;
         }
+
         if ($driver === 'mariadb') {
-            $pdoProbe = $this->connections->createMariadb($databaseConfig['mariadb']);
+            /** @var array<string, mixed> $mariadb */
+            $mariadb = $databaseConfig['mariadb'];
+            $this->assertRemoteMariadbTls($mariadb);
+            $pdoProbe = $this->connections->createMariadb($mariadb);
             $tables = $pdoProbe->query('SHOW TABLES');
             if ($tables !== false && $tables->fetch() !== false) {
                 throw new RuntimeException('MariaDB database is not empty. Refusing overwrite.');
             }
-            return $pdoProbe;
+            return;
         }
-        return $this->connections->createFromConfig(['database' => $databaseConfig]);
+
+        throw new RuntimeException('Unsupported database driver.');
     }
 
     /**
-     * Finalize installation: migrate, create admin, write config, lock installer.
-     *
      * @param array<string, mixed> $state
      */
     public function finalize(array $state): void
     {
+        $this->acquireConcurrencyLock();
+        // Recheck under lock to avoid races with a concurrent installer.
         if ($this->isInstalled()) {
             throw new RuntimeException('Application is already installed.');
         }
-        $this->acquireConcurrencyLock();
+        if (is_file($this->root . '/config/config.php') && !is_file($this->lockPath())) {
+            throw new RuntimeException(
+                'Incomplete previous installation detected (config.php without installed.lock). Resolve manually before retrying.'
+            );
+        }
 
         $database = $state['database'] ?? null;
         $admin = $state['admin'] ?? null;
@@ -226,27 +324,47 @@ final class InstallerService
             throw new RuntimeException('Installer state is incomplete.');
         }
 
-        $pdo = $this->validateDatabaseConnection($database);
-        $driver = (string) $database['driver'];
+        $driver = (string) ($database['driver'] ?? '');
+        if ($driver === 'sqlite') {
+            $path = $this->validateSqlitePath((string) ($database['sqlite']['path'] ?? ''));
+            $database['sqlite']['path'] = $path;
+        } else {
+            $this->validateDatabaseConnection($database);
+        }
+
+        $passwordHash = (string) ($admin['password_hash'] ?? '');
+        if ($passwordHash === '' && isset($admin['password'])) {
+            // Backward-compatible for direct finalize() test helpers; prefer pre-hashed.
+            $password = (string) $admin['password'];
+            if (strlen($password) < 12) {
+                throw new RuntimeException('Administrator password must be at least 12 characters.');
+            }
+            $passwordHash = $this->hasher->hash($password);
+            unset($password, $admin['password']);
+        }
+        if ($passwordHash === '' || !str_starts_with($passwordHash, '$')) {
+            throw new RuntimeException('Administrator password hash is missing.');
+        }
+
+        $username = UserRepository::assertValidUsername((string) ($admin['username'] ?? ''));
+        $displayName = UserRepository::assertValidDisplayName((string) ($admin['display_name'] ?? ''));
+
+        $pdo = $this->connections->createFromConfig(['database' => $database]);
+        if ($driver === 'mariadb') {
+            $tables = $pdo->query('SHOW TABLES');
+            if ($tables !== false && $tables->fetch() !== false) {
+                throw new RuntimeException('MariaDB database is not empty. Refusing overwrite.');
+            }
+        }
+
         $this->migrations->applyPending($pdo, $driver);
 
         $users = new UserRepository($pdo);
-        if ($users->findByUsername((string) $admin['username']) !== null) {
+        if ($users->findByUsername($username) !== null) {
             throw new RuntimeException('Administrator username already exists.');
         }
 
-        $password = (string) $admin['password'];
-        if (strlen($password) < 12) {
-            throw new RuntimeException('Administrator password must be at least 12 characters.');
-        }
-
-        $user = $users->create(
-            (string) $admin['username'],
-            (string) $admin['display_name'],
-            $this->hasher->hash($password),
-            Role::ADMIN,
-            true
-        );
+        $users->create($username, $displayName, $passwordHash, Role::ADMIN, true);
 
         $settings = new SettingsRepository($pdo);
         $settings->set('app.locale', (string) ($app['locale'] ?? 'cs'));
@@ -263,24 +381,9 @@ final class InstallerService
         }
         @chmod($this->lockPath(), 0640);
         @unlink($this->tokenPath());
-        @unlink($this->statePath());
 
-        // Avoid leaving password in memory longer than needed.
-        unset($password, $admin, $state);
-        unset($user);
-    }
-
-    /**
-     * Recover interrupted install: remove partial lock/state carefully when not fully installed.
-     */
-    public function recoverInterrupted(): void
-    {
-        if ($this->isInstalled()) {
-            return;
-        }
-        if (is_file($this->concurrencyLockPath())) {
-            @unlink($this->concurrencyLockPath());
-        }
+        $this->clearSessionState();
+        unset($passwordHash, $admin, $state, $database);
     }
 
     /**
@@ -305,6 +408,34 @@ final class InstallerService
         $example['app']['version'] = '0.1.0-alpha.1';
         $example['database'] = $database;
         $example['security']['cookie_secure'] = $https;
+        $example['security']['require_https'] = $https;
+        $example['security']['trusted_proxies'] = [];
         return $example;
+    }
+
+    /**
+     * @param array<string, mixed> $mariadb
+     */
+    private function assertRemoteMariadbTls(array $mariadb): void
+    {
+        $host = strtolower((string) ($mariadb['host'] ?? ''));
+        $local = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+        if ($local) {
+            return;
+        }
+        $sslCa = $mariadb['ssl_ca'] ?? null;
+        $verify = $mariadb['ssl_verify'] ?? true;
+        if (!is_string($sslCa) || $sslCa === '') {
+            throw new RuntimeException('Remote MariaDB requires ssl_ca for verified TLS.');
+        }
+        if ($verify !== true && $verify !== 1 && $verify !== '1') {
+            throw new RuntimeException('Remote MariaDB requires ssl_verify enabled.');
+        }
+    }
+
+    private function normalizePath(string $path): string
+    {
+        $path = str_replace('\\', '/', $path);
+        return rtrim($path, '/');
     }
 }

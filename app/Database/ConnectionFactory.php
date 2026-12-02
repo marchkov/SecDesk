@@ -138,6 +138,7 @@ final class ConnectionFactory
             $database
         );
 
+        $this->assertRemoteTlsConfigured($host, $mariadb);
         $options = array_merge($this->defaultOptions(), $this->mariadbSslOptions($mariadb));
 
         try {
@@ -238,6 +239,25 @@ final class ConnectionFactory
         }
 
         throw new InvalidArgumentException('MariaDB host must be a valid hostname, IPv4, or IPv6 address.');
+    }
+
+    /**
+     * @param array<string, mixed> $mariadb
+     */
+    private function assertRemoteTlsConfigured(string $host, array $mariadb): void
+    {
+        $normalized = strtolower($host);
+        if (in_array($normalized, ['127.0.0.1', 'localhost', '::1'], true)) {
+            return;
+        }
+        $sslCa = $mariadb['ssl_ca'] ?? null;
+        if (!is_string($sslCa) || $sslCa === '') {
+            throw new InvalidArgumentException('Remote MariaDB connections require ssl_ca for verified TLS.');
+        }
+        $verify = $mariadb['ssl_verify'] ?? true;
+        if ($verify !== true) {
+            throw new InvalidArgumentException('Remote MariaDB connections require ssl_verify=true.');
+        }
     }
 
     private function dsnHost(string $host): string

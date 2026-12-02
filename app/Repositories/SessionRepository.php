@@ -13,6 +13,11 @@ final class SessionRepository
     {
     }
 
+    public static function hashSessionId(string $sessionId): string
+    {
+        return hash('sha256', $sessionId);
+    }
+
     public function create(
         int $userId,
         string $sessionId,
@@ -32,7 +37,7 @@ final class SessionRepository
         );
         $statement->execute([
             'user_id' => $userId,
-            'session_id' => $sessionId,
+            'session_id' => self::hashSessionId($sessionId),
             'ip_address' => $ip,
             'user_agent' => $userAgent,
             'created_at' => $now,
@@ -51,7 +56,7 @@ final class SessionRepository
              WHERE session_id = :session_id AND revoked_at IS NULL
              LIMIT 1'
         );
-        $statement->execute(['session_id' => $sessionId]);
+        $statement->execute(['session_id' => self::hashSessionId($sessionId)]);
         $row = $statement->fetch();
         return is_array($row) ? $row : null;
     }
@@ -64,7 +69,7 @@ final class SessionRepository
         );
         $statement->execute([
             'last_seen_at' => Clock::nowUtcString(),
-            'session_id' => $sessionId,
+            'session_id' => self::hashSessionId($sessionId),
         ]);
     }
 
@@ -76,7 +81,7 @@ final class SessionRepository
         );
         $statement->execute([
             'revoked_at' => Clock::nowUtcString(),
-            'session_id' => $sessionId,
+            'session_id' => self::hashSessionId($sessionId),
         ]);
     }
 

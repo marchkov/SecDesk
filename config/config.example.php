@@ -48,6 +48,14 @@ return [
         'cookie_secure' => true,
         'cookie_httponly' => true,
         'cookie_samesite' => 'Lax',
+        'require_https' => true,
+        // Explicit reverse-proxy trust only. Empty = ignore X-Forwarded-* headers.
+        'trusted_proxies' => [
+            // '10.0.0.1',
+        ],
+        'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+        'session_bind_ip' => true,
+        'session_bind_user_agent' => true,
         'idle_timeout_seconds' => 1800,
         'absolute_timeout_seconds' => 28800,
         'login_rate_window_seconds' => 900,

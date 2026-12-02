@@ -30,16 +30,18 @@ final class LoginAttemptRepository
     public function countRecentFailures(string $ip, ?string $usernameNormalized, int $windowSeconds): int
     {
         $since = Clock::nowUtc()->modify('-' . $windowSeconds . ' seconds')->format('Y-m-d H:i:s');
+        // Distinct placeholders required with native PDO prepares (MariaDB/mysqlnd).
         $statement = $this->pdo->prepare(
             'SELECT COUNT(*) FROM login_attempts
              WHERE succeeded = 0
                AND created_at >= :since
-               AND (ip_address = :ip OR (:username IS NOT NULL AND username_normalized = :username))'
+               AND (ip_address = :ip OR (:username_check IS NOT NULL AND username_normalized = :username_match))'
         );
         $statement->execute([
             'since' => $since,
             'ip' => $ip,
-            'username' => $usernameNormalized,
+            'username_check' => $usernameNormalized,
+            'username_match' => $usernameNormalized,
         ]);
         return (int) $statement->fetchColumn();
     }

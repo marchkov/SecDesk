@@ -38,6 +38,24 @@ final class Response
         return $clone;
     }
 
+    public function status(): int
+    {
+        return $this->status;
+    }
+
+    public function body(): string
+    {
+        return $this->body;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function headers(): array
+    {
+        return $this->headers;
+    }
+
     public function send(): void
     {
         http_response_code($this->status);

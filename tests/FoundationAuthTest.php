@@ -167,11 +167,7 @@ final class FoundationAuthTest extends TestCase
         $this->assertNotNull($admin);
         $caught = false;
         try {
-            // Simulate controller guard
-            if ($users->countActiveAdmins() <= 1) {
-                throw new \RuntimeException('last admin');
-            }
-            $users->updateProfile((int) $admin['id'], 'Boss', Role::VIEWER, false);
+            $users->updateProfileGuardingLastAdmin((int) $admin['id'], 'Boss', Role::VIEWER, false);
         } catch (\RuntimeException) {
             $caught = true;
         }
@@ -225,10 +221,22 @@ final class FoundationAuthTest extends TestCase
         $installer = $this->harness->installer();
         $token = $installer->generateSetupToken();
         $this->assertTrue($installer->validateSetupToken($token));
-        $installer->writeState(['step' => 3]);
-        $this->assertSame(3, (int) $installer->readState()['step']);
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $installer->writeSessionState(['step' => 3, 'authorized' => true]);
+        $this->assertSame(3, (int) $installer->readSessionState()['step']);
+        $installer->acquireConcurrencyLock();
+        $lockPath = $installer->concurrencyLockPath();
         $installer->recoverInterrupted();
+        $this->assertFileExists($lockPath);
         $this->assertFalse($installer->isInstalled());
+        // Release process lock before a separate finalize acquires it.
+        if (isset($GLOBALS['__secdesk_install_lock']) && is_resource($GLOBALS['__secdesk_install_lock'])) {
+            flock($GLOBALS['__secdesk_install_lock'], LOCK_UN);
+            fclose($GLOBALS['__secdesk_install_lock']);
+            unset($GLOBALS['__secdesk_install_lock']);
+        }
 
         $this->harness->installSqlite();
         $this->assertTrue($installer->isInstalled());

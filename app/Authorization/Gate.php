@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SecDesk\Authorization;
 
+use SecDesk\Repositories\UserRepository;
+
 final class Gate
 {
     /**
@@ -14,7 +16,7 @@ final class Gate
         if ($user === null) {
             return false;
         }
-        if (!(bool) ($user['is_active'] ?? false)) {
+        if (!UserRepository::isActiveFlag($user['is_active'] ?? 0)) {
             return false;
         }
         $role = (string) ($user['role'] ?? '');

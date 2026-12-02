@@ -36,6 +36,7 @@ use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
 use SecDesk\Support\Escaper;
+use SecDesk\Support\Https;
 use SecDesk\Support\Theme;
 use Throwable;
 
@@ -69,7 +70,14 @@ final class Application
 
     public function run(): void
     {
-        $request = Request::fromGlobals();
+        $this->handle(Request::fromGlobals())->send();
+    }
+
+    /**
+     * Handle a request and return the response (used by HTTP integration tests).
+     */
+    public function handle(Request $request): Response
+    {
         try {
             $this->bootstrap($request);
             $response = $this->dispatch($request);
@@ -85,7 +93,7 @@ final class Application
         } catch (Throwable $exception) {
             $response = $this->errorResponse($exception);
         }
-        $this->securityHeaders($response)->send();
+        return $this->securityHeaders($response);
     }
 
     private function bootstrap(Request $request): void
@@ -102,14 +110,30 @@ final class Application
             $this->config = is_array($example) ? $example : [];
         }
 
-        $this->https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443');
-        SessionManager::configureCookieParams(
-            $this->config['security'] ?? [],
-            $this->https && (($this->config['app']['env'] ?? '') === 'production')
-        );
+        $security = is_array($this->config['security'] ?? null) ? $this->config['security'] : [];
+        $this->https = Https::isSecure($_SERVER, $security);
         if (session_status() !== PHP_SESSION_ACTIVE) {
+            if ($this->installed) {
+                Https::requireSecureCookies(
+                    is_array($this->config['app'] ?? null) ? $this->config['app'] : [],
+                    $security,
+                    $this->https
+                );
+                SessionManager::configureCookieParams($security, $this->https);
+            } else {
+                // Installer may run on first HTTP boot; Secure cookies only when the request is HTTPS.
+                $installSecurity = $security;
+                $installSecurity['cookie_secure'] = $this->https;
+                SessionManager::configureCookieParams($installSecurity, $this->https);
+            }
             session_start();
+        } elseif ($this->installed) {
+            // Session already active (e.g. integration tests): still enforce HTTPS policy.
+            Https::requireSecureCookies(
+                is_array($this->config['app'] ?? null) ? $this->config['app'] : [],
+                $security,
+                $this->https
+            );
         }
 
         $locale = (string) ($_SESSION['locale'] ?? $this->config['app']['locale'] ?? 'cs');
@@ -145,8 +169,16 @@ final class Application
             $this->auth->refreshFromSession($request);
             $this->gate = new Gate();
 
+            $userTheme = null;
             if ($this->auth->check()) {
-                $dbLocale = $this->settings->get('app.locale');
+                $user = $this->auth->user();
+                $userTheme = is_array($user) && isset($user['preferred_theme']) && is_string($user['preferred_theme'])
+                    && $user['preferred_theme'] !== ''
+                    ? $user['preferred_theme'] : null;
+                $userLocale = is_array($user) && isset($user['preferred_locale']) && is_string($user['preferred_locale'])
+                    && $user['preferred_locale'] !== ''
+                    ? $user['preferred_locale'] : null;
+                $dbLocale = $userLocale ?: $this->settings->get('app.locale');
                 $dbTheme = $this->settings->get('app.theme');
                 if (is_string($dbLocale) && $dbLocale !== '') {
                     $_SESSION['locale'] = $dbLocale;
@@ -158,12 +190,17 @@ final class Application
             }
         }
 
-        $this->theme = Theme::resolve(
-            $request->cookie(Theme::COOKIE),
-            isset($_SESSION['theme']) ? (string) $_SESSION['theme'] : null,
-            is_string($dbTheme) ? $dbTheme : null,
-            isset($this->config['app']['theme']) ? (string) $this->config['app']['theme'] : null
-        );
+        // Authenticated explicit preferences take precedence over anonymous cookies after login.
+        if (isset($userTheme) && is_string($userTheme) && $userTheme !== '') {
+            $this->theme = Theme::normalize($userTheme);
+        } else {
+            $this->theme = Theme::resolve(
+                $request->cookie(Theme::COOKIE),
+                isset($_SESSION['theme']) ? (string) $_SESSION['theme'] : null,
+                is_string($dbTheme) ? $dbTheme : null,
+                isset($this->config['app']['theme']) ? (string) $this->config['app']['theme'] : null
+            );
+        }
         $_SESSION['theme'] = $this->theme;
         $_SESSION['locale'] = $_SESSION['locale'] ?? $locale;
     }
@@ -174,7 +211,7 @@ final class Application
         $themeController = new ThemeController(
             $this->csrf(),
             $this->auth,
-            $this->settings,
+            $this->users,
             $this->https
         );
 
@@ -190,7 +227,8 @@ final class Application
                 $this->installer(),
                 $this->view(),
                 $this->csrf(),
-                $this->translator()
+                $this->translator(),
+                $this->hasher
             ))->handle($request);
         }
 
@@ -291,6 +329,8 @@ final class Application
             ->withHeader('X-Content-Type-Options', 'nosniff')
             ->withHeader('X-Frame-Options', 'DENY')
             ->withHeader('Referrer-Policy', 'no-referrer')
+            ->withHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+            ->withHeader('Pragma', 'no-cache')
             ->withHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
     }
 
