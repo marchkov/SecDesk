@@ -28,7 +28,14 @@ $allowedDuringMaintenance = $requestPath === '/maintenance.php' || str_starts_wi
 $readMaintenance = static function (string $privilegedRoot): array {
     $path = $privilegedRoot . '/maintenance.json';
     if (!is_file($path) || is_link($path)) {
-        return ['enabled' => is_dir($privilegedRoot)];
+        // Provisioned trees without readable maintenance fail closed.
+        if (
+            is_file($privilegedRoot . '/.provisioned')
+            || is_file($privilegedRoot . '/tools/recovery-engine.php')
+        ) {
+            return ['enabled' => true];
+        }
+        return ['enabled' => false];
     }
     $raw = file_get_contents($path);
     if (!is_string($raw) || $raw === '') {
@@ -41,32 +48,41 @@ $readMaintenance = static function (string $privilegedRoot): array {
     return ['enabled' => !empty($data['enabled'])];
 };
 
+$provisioned = is_file($privileged . '/.provisioned')
+    || is_file($privileged . '/tools/recovery-engine.php');
+
 $writerHandle = null;
 $lockPath = $privileged . '/writers.lock';
-if (is_file($lockPath) && !is_link($lockPath)) {
-    $writerHandle = @fopen($lockPath, 'r');
-    if ($writerHandle === false) {
-        if (!$allowedDuringMaintenance) {
-            require __DIR__ . '/maintenance.php';
-            exit;
-        }
+$serveMaintenance = static function () use ($allowedDuringMaintenance): void {
+    if (!$allowedDuringMaintenance) {
+        require __DIR__ . '/maintenance.php';
+        exit;
+    }
+};
+
+if ($provisioned) {
+    // Fail closed: missing, symlink, or inaccessible writer lock.
+    if (!is_file($lockPath) || is_link($lockPath)) {
+        $serveMaintenance();
     } else {
-        $deadline = time() + 3;
-        $got = false;
-        do {
-            if (flock($writerHandle, LOCK_SH | LOCK_NB)) {
-                $got = true;
-                break;
-            }
-            usleep(100000);
-        } while (time() <= $deadline);
-        if (!$got) {
-            flock($writerHandle, LOCK_UN);
-            fclose($writerHandle);
-            $writerHandle = null;
-            if (!$allowedDuringMaintenance) {
-                require __DIR__ . '/maintenance.php';
-                exit;
+        $writerHandle = @fopen($lockPath, 'r');
+        if ($writerHandle === false) {
+            $serveMaintenance();
+        } else {
+            $deadline = time() + 3;
+            $got = false;
+            do {
+                if (flock($writerHandle, LOCK_SH | LOCK_NB)) {
+                    $got = true;
+                    break;
+                }
+                usleep(100000);
+            } while (time() <= $deadline);
+            if (!$got) {
+                flock($writerHandle, LOCK_UN);
+                fclose($writerHandle);
+                $writerHandle = null;
+                $serveMaintenance();
             }
         }
     }

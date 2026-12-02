@@ -19,6 +19,7 @@
 ### Changed
 - Privileged apply blocked for merge until review of trust-boundary fixes on PR #4.
 - Second review: pre-provisioned WriterGate (runtime read-only shared), authoritative privileged maintenance only, single recovery engine with MariaDB support, health checks under runtime identity, dual-identity Linux CI.
+- Third review: refuse runtime-writable ancestors (aaPanel containment docs; no auto-chmod of shared parents); writers.lock 0640 with fail-closed missing/symlink/inaccessible; reject group-write on privileged tools/state; identity tests assert real int exit codes and HTTP probes.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

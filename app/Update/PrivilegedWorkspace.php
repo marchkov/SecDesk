@@ -8,6 +8,10 @@ use RuntimeException;
 
 /**
  * Validates and provisions the deploy-owned privileged updater workspace.
+ *
+ * Refuses trees whose ancestors are effectively writable by the PHP-FPM runtime
+ * identity (owner match with u+w, group match with g+w, or world-writable).
+ * Does not modify shared host parents (e.g. aaPanel /www/wwwroot).
  */
 final class PrivilegedWorkspace
 {
@@ -42,7 +46,8 @@ final class PrivilegedWorkspace
             $this->assertDirectoryHardened($dir);
         }
 
-        WriterGate::provision($this->paths->writersLockPath(), 0660);
+        // Group read only — runtime needs LOCK_SH via fopen('r'); deploy owns write for LOCK_EX.
+        WriterGate::provision($this->paths->writersLockPath(), 0640);
         $updateLock = $this->paths->lockPath();
         if (!is_file($updateLock)) {
             PathGuard::writeFileVerified($updateLock, '');
@@ -68,13 +73,17 @@ final class PrivilegedWorkspace
             $created[] = $dst;
         }
 
-        // Authoritative maintenance file (group-readable for PHP-FPM).
         $maint = $this->paths->privilegedMaintenancePath();
         if (!is_file($maint)) {
             PathGuard::writeFileVerified($maint, "{\"enabled\":false}\n");
             chmod($maint, 0640);
             $created[] = $maint;
         }
+
+        $marker = $root . '/.provisioned';
+        PathGuard::writeFileVerified($marker, gmdate('c') . "\n");
+        chmod($marker, 0640);
+        $created[] = $marker;
 
         $this->assertWorkspaceHardened();
         return $created;
@@ -86,27 +95,51 @@ final class PrivilegedWorkspace
         $this->assertAllowedLocation($root);
         $this->assertDirectoryHardened($root);
         PathGuard::assertNoSymlinkAncestors($root);
-        $this->assertAncestorsNotWorldWritable($root);
+        $this->assertAncestorsNotWritableByRuntime($root);
+        $this->assertAncestorsNotWritableByRuntime($this->paths->root());
 
-        foreach ([$this->paths->writersLockPath(), $this->paths->lockPath(), $this->paths->privilegedMaintenancePath()] as $file) {
-            if (!is_file($file) || is_link($file)) {
-                throw new RuntimeException('Required privileged file missing: ' . $file);
-            }
-            $perms = fileperms($file);
-            if ($perms !== false && ($perms & 0002) === 0002) {
-                throw new RuntimeException('Privileged file is world-writable: ' . $file);
-            }
+        foreach (
+            [
+                $this->paths->writersLockPath(),
+                $this->paths->lockPath(),
+                $this->paths->privilegedMaintenancePath(),
+                $root . '/.provisioned',
+            ] as $file
+        ) {
+            $this->assertPrivilegedStateFile($file, allowGroupWrite: false);
         }
 
-        $engine = $this->paths->toolsRoot() . '/recovery-engine.php';
-        if (!is_file($engine) || is_link($engine) || !is_readable($engine)) {
-            throw new RuntimeException('Privileged recovery engine is not installed.');
+        foreach (
+            [
+                $this->paths->toolsRoot() . '/recovery-engine.php',
+                $this->paths->toolsRoot() . '/health-check.php',
+            ] as $tool
+        ) {
+            if (!is_file($tool) || is_link($tool) || !is_readable($tool)) {
+                throw new RuntimeException('Privileged tool missing or unreadable: ' . $tool);
+            }
+            $posix = str_replace('\\', '/', $tool);
+            if (str_contains($posix, '/storage/')) {
+                throw new RuntimeException('Privileged tool must not live under storage/.');
+            }
+            $perms = fileperms($tool);
+            if ($perms === false) {
+                throw new RuntimeException('Unable to read permissions for ' . $tool);
+            }
+            if (($perms & 0002) === 0002 || ($perms & 0020) === 0020) {
+                throw new RuntimeException(
+                    'Privileged tool must not be group- or world-writable: ' . $tool
+                    . ' (expected mode 0750).'
+                );
+            }
         }
-        // Never accept a recovery engine living under web-writable storage.
-        $posix = str_replace('\\', '/', $engine);
-        if (str_contains($posix, '/storage/')) {
-            throw new RuntimeException('Recovery engine must not live under storage/.');
-        }
+    }
+
+    public static function isProvisioned(string $privilegedRoot): bool
+    {
+        $privilegedRoot = rtrim(str_replace('\\', '/', $privilegedRoot), '/');
+        return is_file($privilegedRoot . '/.provisioned')
+            || is_file($privilegedRoot . '/tools/recovery-engine.php');
     }
 
     private function assertAllowedLocation(string $root): void
@@ -130,8 +163,10 @@ final class PrivilegedWorkspace
             throw new RuntimeException('Privileged directory missing or is a symlink: ' . $dir);
         }
         $perms = fileperms($dir);
-        if ($perms !== false && ($perms & 0002) === 0002) {
-            throw new RuntimeException('Privileged directory is world-writable: ' . $dir);
+        if ($perms !== false && (($perms & 0002) === 0002 || ($perms & 0020) === 0020)) {
+            throw new RuntimeException(
+                'Privileged directory must not be group- or world-writable: ' . $dir . ' (expected 0750).'
+            );
         }
         if (PHP_OS_FAMILY !== 'Windows' && function_exists('posix_getuid') && function_exists('fileowner')) {
             $expectedUser = $this->config['update']['deploy_user'] ?? null;
@@ -147,15 +182,47 @@ final class PrivilegedWorkspace
         }
     }
 
-    private function assertAncestorsNotWorldWritable(string $path): void
+    private function assertPrivilegedStateFile(string $file, bool $allowGroupWrite): void
     {
+        if (!is_file($file) || is_link($file)) {
+            throw new RuntimeException('Required privileged file missing or is a symlink: ' . $file);
+        }
+        $perms = fileperms($file);
+        if ($perms === false) {
+            throw new RuntimeException('Unable to read permissions for ' . $file);
+        }
+        if (($perms & 0002) === 0002) {
+            throw new RuntimeException('Privileged file is world-writable: ' . $file);
+        }
+        if (!$allowGroupWrite && ($perms & 0020) === 0020) {
+            throw new RuntimeException(
+                'Privileged state/tool file must not be group-writable: ' . $file
+                . ' (writers.lock and state files need group-read at most, mode 0640).'
+            );
+        }
+    }
+
+    /**
+     * Reject ancestors that the configured runtime identity can effectively write
+     * (rename/replace the application or privileged workspace).
+     */
+    private function assertAncestorsNotWritableByRuntime(string $path): void
+    {
+        $identity = $this->resolveRuntimeIdentity();
         $current = $path;
         for ($i = 0; $i < 64; $i++) {
             if (is_dir($current) && !is_link($current)) {
-                $perms = fileperms($current);
-                if ($perms !== false && ($perms & 0002) === 0002) {
-                    // /tmp style parents are unacceptable for privileged workspace containment.
-                    throw new RuntimeException('World-writable ancestor rejected for privileged root: ' . $current);
+                if ($this->isEffectivelyWritableByRuntime($current, $identity)) {
+                    throw new RuntimeException(
+                        'Ancestor is writable by the PHP-FPM runtime identity; privileged updates are refused: '
+                        . $current
+                        . '. The runtime could rename/replace the application directory. '
+                        . 'Do not change shared aaPanel parents automatically. '
+                        . 'Safe alternatives: place SecDesk under a deploy/root-owned parent '
+                        . '(e.g. /opt/secdesk with DocumentRoot → public/), or ensure every ancestor '
+                        . 'of the app and privileged_root is owned by deploy/root without group/world write '
+                        . 'for the runtime user. See docs/updater.md § Deployment containment.'
+                    );
                 }
             }
             $parent = dirname($current);
@@ -164,5 +231,73 @@ final class PrivilegedWorkspace
             }
             $current = $parent;
         }
+    }
+
+    /**
+     * @return array{uid:?int,gid:?int,name:?string}
+     */
+    private function resolveRuntimeIdentity(): array
+    {
+        $name = $this->config['update']['runtime_user'] ?? null;
+        if (!is_string($name) || $name === '') {
+            if (PHP_OS_FAMILY !== 'Windows') {
+                throw new RuntimeException(
+                    'update.runtime_user must be set so privileged workspace containment can be verified '
+                    . '(PHP-FPM pool user, e.g. www / www-data).'
+                );
+            }
+            return ['uid' => null, 'gid' => null, 'name' => null];
+        }
+        if (!function_exists('posix_getpwnam')) {
+            return ['uid' => null, 'gid' => null, 'name' => $name];
+        }
+        $pw = posix_getpwnam($name);
+        if (!is_array($pw)) {
+            throw new RuntimeException('update.runtime_user does not resolve on this host: ' . $name);
+        }
+        return [
+            'uid' => (int) $pw['uid'],
+            'gid' => (int) $pw['gid'],
+            'name' => $name,
+        ];
+    }
+
+    /**
+     * @param array{uid:?int,gid:?int,name:?string} $identity
+     */
+    private function isEffectivelyWritableByRuntime(string $path, array $identity): bool
+    {
+        $perms = fileperms($path);
+        if ($perms === false) {
+            return false;
+        }
+        $mode = $perms & 0777;
+        $uid = $identity['uid'];
+        $gid = $identity['gid'];
+        $owner = @fileowner($path);
+        $group = @filegroup($path);
+
+        // Non-sticky world-writable parents allow anyone to rename children.
+        // Sticky world-writable (e.g. /tmp) only allows the directory owner (or entry owner) to replace others' entries.
+        if (($mode & 0002) === 0002) {
+            $sticky = ($perms & 01000) === 01000;
+            if (!$sticky) {
+                return true;
+            }
+            if ($uid !== null && is_int($owner) && $owner === $uid) {
+                return true;
+            }
+        }
+
+        if ($uid === null) {
+            return false;
+        }
+        if (is_int($owner) && $owner === $uid && ($mode & 0200) === 0200) {
+            return true;
+        }
+        if (is_int($group) && $gid !== null && $group === $gid && ($mode & 0020) === 0020) {
+            return true;
+        }
+        return false;
     }
 }

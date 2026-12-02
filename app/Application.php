@@ -115,9 +115,13 @@ final class Application
     {
         $privileged = \SecDesk\Update\MaintenanceGate::resolvePrivilegedRoot($this->root);
         $lockPath = $privileged . '/writers.lock';
-        // Only enforce the gate once the deploy user has provisioned the updater workspace.
-        if (!is_file($lockPath)) {
+        $provisioned = \SecDesk\Update\PrivilegedWorkspace::isProvisioned($privileged);
+        if (!$provisioned) {
             return null;
+        }
+        // Fail closed once provisioned: missing, symlink, or inaccessible lock.
+        if (!is_file($lockPath) || is_link($lockPath)) {
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
         }
         try {
             $gate = new \SecDesk\Update\WriterGate($lockPath);

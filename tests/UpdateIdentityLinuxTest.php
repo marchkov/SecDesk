@@ -78,12 +78,18 @@ final class UpdateIdentityLinuxTest extends TestCase
         $import->importUploadedFiles($bundle['zip'], $bundle['manifest'], $bundle['signature'], '0.1.0-alpha.3');
 
         $priv = $harness->root() . '/var/secdesk-update';
-        // Provision as the CI runner, then hand ownership to deploy:runtime for the dual-identity exercise.
-        $this->runAs('root', 'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' provision');
+        // Own the harness tree by deploy before provision so ancestor checks see deploy ownership.
         $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($harness->root()));
+        $this->runAs(
+            $deploy,
+            'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' provision'
+        );
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv));
-        $this->runAs('root', 'chmod 660 ' . escapeshellarg($priv . '/writers.lock'));
+        $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/writers.lock'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/maintenance.json'));
+        $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/.provisioned'));
+        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/recovery-engine.php'));
+        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/health-check.php'));
         $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
         $this->runAs('root', 'chmod -R u+rwX ' . escapeshellarg($harness->root() . '/app') . ' '
             . escapeshellarg($harness->root() . '/bin') . ' '
@@ -91,61 +97,91 @@ final class UpdateIdentityLinuxTest extends TestCase
             . escapeshellarg($harness->root() . '/vendor') . ' '
             . escapeshellarg($harness->root() . '/config'));
 
-        $prepareJson = $this->runAs(
+        $prepare = $this->runAs(
             $deploy,
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' prepare --version=0.1.0-alpha.3 --offline'
         );
-        $this->assertStringContainsString('prepared', $prepareJson);
-        $prepared = json_decode($prepareJson, true);
+        $this->assertSame(0, $prepare['code']);
+        $this->assertStringContainsString('prepared', $prepare['output']);
+        $prepared = json_decode($prepare['output'], true);
         $this->assertIsArray($prepared);
         $planId = (string) ($prepared['plan']['id'] ?? '');
         $this->assertNotSame('', $planId);
 
         $gate = new WriterGate($priv . '/writers.lock');
         $gate->acquireExclusive(1);
-        $sharedCode = $this->runAs(
+        $sharedBlocked = $this->runAs(
             $runtime,
             'php -r ' . escapeshellarg(
                 '$h=fopen(' . var_export($priv . '/writers.lock', true) . ',"r");'
+                . 'if($h===false){exit(2);}'
                 . 'exit(flock($h, LOCK_SH|LOCK_NB)?0:1);'
-            ),
-            expectZero: false
+            )
         );
-        $this->assertNotSame(0, $sharedCode);
+        $this->assertSame(1, $sharedBlocked['code']);
+
+        // Runtime HTTP/bootstrap must fail closed while exclusive update lock is held.
+        $httpBlocked = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
+        $this->assertSame(1, $httpBlocked['code'], $httpBlocked['output']);
         $gate->release();
 
-        $applyJson = $this->runAs(
+        $apply = $this->runAs(
             $deploy,
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' apply --plan=' . escapeshellarg($planId)
         );
-        $this->assertStringContainsString('succeeded', $applyJson);
+        $this->assertSame(0, $apply['code'], $apply['output']);
+        $this->assertStringContainsString('succeeded', $apply['output']);
         $this->assertFileExists($harness->root() . '/docs/UPDATE_MARKER.txt');
 
-        $sharedOkCode = $this->runAs(
+        $sharedOk = $this->runAs(
             $runtime,
             'php -r ' . escapeshellarg(
                 '$h=fopen(' . var_export($priv . '/writers.lock', true) . ',"r");'
+                . 'if($h===false){exit(2);}'
                 . 'exit(flock($h, LOCK_SH|LOCK_NB)?0:1);'
-            ),
-            expectZero: false
+            )
         );
-        $this->assertSame(0, $sharedOkCode);
+        $this->assertSame(0, $sharedOk['code'], $sharedOk['output']);
+
+        $httpOk = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
+        $this->assertSame(0, $httpOk['code'], $httpOk['output']);
     }
 
-    private function runAs(string $user, string $command, bool $expectZero = true): string
+    private function httpProbeCommand(string $root): string
+    {
+        // Exercise Application::handle as the runtime identity (session/bootstrap path).
+        return 'php -r ' . escapeshellarg(
+            'require ' . var_export($root . '/vendor/autoload.php', true) . ';'
+            . '$_SERVER["REQUEST_METHOD"]="GET";'
+            . '$_SERVER["REQUEST_URI"]="/login";'
+            . '$_SERVER["SCRIPT_NAME"]="/index.php";'
+            . '$_SERVER["REMOTE_ADDR"]="127.0.0.1";'
+            . '$app=new SecDesk\\Application(' . var_export($root, true) . ');'
+            . 'try {'
+            . '$res=$app->handle(SecDesk\\Http\\Request::fromGlobals());'
+            . '$code=$res->statusCode();'
+            . 'fwrite(STDOUT, "http=".$code);'
+            . 'exit($code>=400?1:0);'
+            . '} catch (Throwable $e) {'
+            . 'fwrite(STDERR, $e->getMessage());'
+            . 'exit(1);'
+            . '}'
+        );
+    }
+
+    /**
+     * @return array{code:int,output:string}
+     */
+    private function runAs(string $user, string $command): array
     {
         $full = 'sudo -n -u ' . escapeshellarg($user) . ' -- bash -lc ' . escapeshellarg($command) . ' 2>&1';
         $out = [];
         $code = 0;
         exec($full, $out, $code);
-        $text = implode("\n", $out);
-        if ($expectZero) {
-            if ($code !== 0) {
-                $this->fail("Command as {$user} failed ({$code}): {$text}");
-            }
-            return $text;
-        }
-        return (string) $code;
+        return [
+            'code' => $code,
+            'output' => implode("\n", $out),
+        ];
     }
 
     private function copyTree(string $from, string $to): void

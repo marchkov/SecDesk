@@ -17,6 +17,9 @@ use SecDesk\Update\ReleaseChannel;
 use SecDesk\Update\ReleaseInfo;
 use SecDesk\Update\ReleaseManifest;
 use SecDesk\Update\ReleaseProvider;
+use SecDesk\Application;
+use SecDesk\Http\Request;
+use SecDesk\Update\PrivilegedWorkspace;
 use SecDesk\Update\UpdatePaths;
 use SecDesk\Update\UpdatePlanner;
 use SecDesk\Update\UpdateServiceFactory;
@@ -91,6 +94,11 @@ final class UpdateCoreTest extends TestCase
             'public_key_path' => $pub,
             'privileged_root' => $this->harness->root() . '/var/secdesk-update',
             'drain_seconds' => 1,
+            // Containment: runtime must NOT own the app tree (use nobody in unit tests).
+            'runtime_user' => (string) (getenv('SECDESK_TEST_RUNTIME_USER') ?: 'nobody'),
+            'deploy_user' => (string) (getenv('SECDESK_TEST_DEPLOY_USER') ?: (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
+                ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
+                : 'root')),
         ];
         file_put_contents(
             $this->harness->root() . '/config/config.php',
@@ -507,5 +515,54 @@ final class UpdateCoreTest extends TestCase
             $after = $factory->state()->read();
             $this->assertSame($before['phase'] ?? null, $after['phase'] ?? null);
         }
+    }
+
+    #[Group('sqlite')]
+    public function testPrivilegedWorkspaceRejectsGroupWriteAndMissingLockFailsClosed(): void
+    {
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
+        $paths = $factory->paths();
+        $lock = $paths->writersLockPath();
+        $tool = $paths->toolsRoot() . '/recovery-engine.php';
+        $this->assertFileExists($paths->privilegedRoot() . '/.provisioned');
+        $this->assertSame(0, fileperms($lock) & 0022, 'writers.lock must not be group/world-writable');
+        $this->assertSame(0, fileperms($tool) & 0022, 'privileged tools must not be group/world-writable');
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestIncomplete('POSIX permission and identity checks require Linux.');
+        }
+
+        chmod($lock, 0660);
+        $workspace = new PrivilegedWorkspace($paths, $ctx['config']);
+        try {
+            $workspace->assertWorkspaceHardened();
+            $this->fail('Expected group-writable writers.lock to be rejected.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('group-writable', $e->getMessage());
+        }
+        chmod($lock, 0640);
+
+        $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? '');
+        $this->assertNotSame('', $me);
+        $ownedConfig = $ctx['config'];
+        $ownedConfig['update']['runtime_user'] = $me;
+        try {
+            (new PrivilegedWorkspace($paths, $ownedConfig))->assertWorkspaceHardened();
+            $this->fail('Expected runtime-writable ancestor rejection.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('writable by the PHP-FPM runtime identity', $e->getMessage());
+        }
+
+        unlink($lock);
+        $app = new Application($this->harness->root());
+        $response = $app->handle(new Request('GET', '/login', [], [], [
+            'REQUEST_METHOD' => 'GET',
+            'REQUEST_URI' => '/login',
+            'SCRIPT_NAME' => '/index.php',
+            'REMOTE_ADDR' => '127.0.0.1',
+        ]));
+        $this->assertSame(403, $response->statusCode());
     }
 }

@@ -108,7 +108,7 @@ function cmdProvision(UpdateServiceFactory $factory): void
         'status' => 'provisioned',
         'privileged_root' => $factory->paths()->privilegedRoot(),
         'created' => $created,
-        'note' => 'Ensure writers.lock is group-readable by the PHP-FPM runtime user (mode 0660, shared group).',
+        'note' => 'Ensure writers.lock is group-readable by the PHP-FPM runtime user (mode 0640, shared group, no group-write). Set update.runtime_user. See docs/updater.md deployment containment.',
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
 }
 

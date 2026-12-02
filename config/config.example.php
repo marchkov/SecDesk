@@ -36,9 +36,9 @@ return [
         // Own as the deploy identity; PHP-FPM must not write here. Prefer a dedicated least-privilege user.
         'privileged_root' => __DIR__ . '/../var/secdesk-update',
         'drain_seconds' => 15,
-        // Optional identity hints for provisioning/health (Linux).
+        // Linux: runtime_user is required for provision/apply containment (PHP-FPM pool user).
         'deploy_user' => null,   // e.g. 'secdesk-deploy'
-        'runtime_user' => null,  // e.g. 'www-data' / PHP-FPM pool user
+        'runtime_user' => null,  // required on Linux, e.g. 'www' / 'www-data'
     ],
 
     'database' => [

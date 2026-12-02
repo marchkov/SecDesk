@@ -28,7 +28,7 @@ final class WriterGate
     /**
      * Deploy-only: create writers.lock with group-readable mode for the runtime group.
      */
-    public static function provision(string $lockPath, int $mode = 0660): void
+    public static function provision(string $lockPath, int $mode = 0640): void
     {
         $dir = dirname($lockPath);
         PathGuard::assertSafeDirectory($dir, true, 0750);

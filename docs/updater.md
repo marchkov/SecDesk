@@ -14,16 +14,32 @@ Provision once as deploy:
 
 ```bash
 php bin/update.php provision
-# writers.lock mode 0660, group = PHP-FPM runtime group; deploy owns the tree
+# writers.lock mode 0640 (group-read only); deploy owns the tree; set update.runtime_user
 ```
 
-Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stable inode), `journal.json`, **authoritative** `maintenance.json` (0640, group-readable), `recovery/`, `staging/`, `extract/`, `tools/recovery-engine.php`, `tools/health-check.php`, `installed-inventory.json`.
+Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stable inode), `journal.json`, **authoritative** `maintenance.json` (0640, group-readable, not group-writable), `.provisioned`, `recovery/`, `staging/`, `extract/`, `tools/recovery-engine.php`, `tools/health-check.php`, `installed-inventory.json`.
 
 - PHP-FPM opens `writers.lock` **read-only** for `LOCK_SH` on every request (including GET) before bootstrap.
+- Once provisioned, a missing/inaccessible/symlink `writers.lock` **fails closed** (maintenance).
 - Prefer dedicated **deploy** and **runtime** users. Never run privileged PHP from `storage/`.
 - Authoritative maintenance is only under `privileged_root` (custom roots honored via `config.php`; web mirrors are not gates).
 - Single recovery engine: `resources/update/recovery-engine.php` installed into privileged `tools/`; `bin/update-recover.php` is a thin wrapper only.
 - Scope note: offline CLI apply/recovery is the supported secure core; online GitHub remains optional.
+
+### Deployment containment (aaPanel / shared parents)
+
+`php bin/update.php provision` / apply **refuse** trees whose ancestors are effectively writable by `update.runtime_user` (owner+u+w, group+g+w, or non-sticky world-write). Example that is **unsafe** for privileged updates:
+
+- `/www/wwwroot` → `www:www` `0755` (runtime owns the parent)
+- app → `root:www` `0750`
+
+Even with a hardened app directory, the runtime can **rename/replace** it because it can write the parent. SecDesk will **not** automatically change shared aaPanel directory permissions.
+
+Safe alternatives (pick one; document in the host runbook):
+
+1. Place SecDesk outside the www-owned tree, e.g. `/opt/secdesk` owned by deploy/root (`0750`), DocumentRoot / alias → `/opt/secdesk/public`.
+2. Ensure every ancestor of the app root and `privileged_root` is owned by deploy or root **without** group/world write for the PHP-FPM user (do this only on directories you control—not by weakening other vhosts).
+3. Keep a www-owned tree for static hosts, but run SecDesk from a deploy-owned path as in (1).
 
 ## Components
 
