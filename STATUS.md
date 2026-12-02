@@ -25,8 +25,11 @@ Nessus import, vulnerability management, Wazuh, portable DB wizard.
 - `composer audit --locked` — no advisories
 - Dependency check: `composer why-not php 8.5` — no blocking packages (`php: ^8.4` already allows 8.5)
 
-## CI
-Pending push of this change; record PHP 8.4 and 8.5 job results after green runs.
+## CI (PR #2 / HEAD `f521c08`)
+- Push run: https://github.com/marchkov/SecDesk/actions/runs/46919413470 — success
+  - Quality (PHP 8.4): OK (58 tests, 384 assertions) — PHP 8.4.28
+  - Quality (PHP 8.5): OK (58 tests, 384 assertions) — PHP 8.5.13
+- PR run: https://github.com/marchkov/SecDesk/actions/runs/46919430100 — success (PHP 8.4 + 8.5)
 
 ## Next
 Technical acceptance of PR #2. Do not merge/release/start 0.2.0 until accepted.
