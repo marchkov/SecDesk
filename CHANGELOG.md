@@ -6,13 +6,18 @@
 
 ### Added
 - Release Management & Updater: online private GitHub Releases and offline packages with shared SHA-256 + Ed25519 verification.
-- Privileged CLI `bin/update.php` (`status`, `check`, `prepare`, `apply`, `rollback`, `recover`).
-- Admin → Updates (check/import/prepare only; CSRF + `admin.updates.manage`).
+- Privileged CLI `bin/update.php` (`status`, `check`, `prepare`, `apply`, `rollback --confirm`, `recover`) and standalone `bin/update-recover.php`.
+- Admin → Updates (check/import/prepare only; CSRF + `admin.updates.manage`); web status mirror is not authoritative.
+- Deploy-owned `var/secdesk-update` workspace (lock, journal, recovery, trusted staging) separate from web inbox.
 - Backup/maintenance/rollback/health-check pipeline; configuration migrator preserving operator settings.
 - Migration `005_update_management`; signing tooling `bin/sign-release-bundle.php`; `docs/updater.md`.
 
 ### Security
-- Tokens/private keys never in browser, logs, audit, or packages; CLI re-verifies staged artifacts; ZIP traversal/symlink/size guards.
+- Tokens/private keys never in browser, logs, audit, or packages; CLI copies inbox packages to exclusive trusted staging and re-verifies those bytes; ZIP traversal/symlink/exact-inventory guards.
+- One exclusive lock across apply and automatic rollback; durable recovery journal; status is read-only; SQLite `VACUUM INTO` only; MariaDB native dump/restore.
+
+### Changed
+- Privileged apply blocked for merge until review of trust-boundary fixes on PR #4.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

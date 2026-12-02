@@ -2,14 +2,28 @@
 
 For releases after 0.1.0-alpha.3 is installed, prefer the signed updater (`docs/updater.md`, Admin → Updates + `bin/update.php`). The first deployment of alpha.3 itself remains a manual package upgrade (this file).
 
-## 0.1.0-alpha.2 → 0.1.0-alpha.3 (manual, introduces updater)
+## 0.1.0-alpha.2 → 0.1.0-alpha.3 (manual bootstrap, introduces updater)
 
-Same preserve rules as alpha.1 → alpha.2. After copying alpha.3 files:
+Alpha.3 is the first release with the signed updater. Deploy it once with the same preserve rules as alpha.1 → alpha.2 (never replace live `config/config.php`, `storage/`, or `public/.user.ini`; do not re-run the installer). Then:
 
-1. Set `app.version` to `0.1.0-alpha.3` in existing `config/config.php`.
-2. Merge missing `update` keys from `config.example.php` without overwriting other settings (or open Admin → Updates once migrations apply).
-3. Provision `config/keys/secdesk-release.pub` (public verification key).
-4. Confirm Admin → Updates loads and schema version includes migration `5`.
+1. **Copy application files** from the alpha.3 package (rsync excludes as in the alpha.2 section below).
+2. **Safe configuration migration** — edit the existing `config/config.php` only:
+   - Set `app.version` to `0.1.0-alpha.3`.
+   - Merge missing `update` keys from `config/config.example.php` without overwriting other settings. Required keys include `channel`, `online_enabled`, `public_key_path`, `privileged_root` (default `__DIR__ . '/../var/secdesk-update'`), and `drain_seconds`.
+   - Never paste GitHub tokens into `config.php`.
+3. **Migration 005** — as the deploy user (with DB access):
+   ```bash
+   php -r 'require "vendor/autoload.php"; $c=require "config/config.php"; $pdo=(new SecDesk\Database\ConnectionFactory())->createFromConfig($c); SecDesk\Database\MigrationManager::fromProjectRoot(__DIR__)->applyPending($pdo, $c["database"]["driver"]); echo SecDesk\Database\MigrationManager::fromProjectRoot(__DIR__)->currentVersion($pdo), "\n";'
+   ```
+   Expect schema version `5` (`update_history` / last-check tables). Opening Admin → Updates also applies pending migrations safely.
+4. **Public key provisioning** — install the Ed25519 public verification key at `config/keys/secdesk-release.pub` (base64). The private signing key must never be placed on the host.
+5. **Privileged workspace** — create and own `var/secdesk-update` (or `update.privileged_root`) as the deploy user; mode `0750`; PHP-FPM must not write it:
+   ```bash
+   mkdir -p var/secdesk-update
+   chown deploy:deploy var/secdesk-update
+   chmod 750 var/secdesk-update
+   ```
+6. Confirm Admin → Updates loads, `php bin/update.php status` is read-only, and later releases use prepare (Admin/CLI) + `php bin/update.php apply --plan=...`.
 
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
 

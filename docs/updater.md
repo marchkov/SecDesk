@@ -2,19 +2,37 @@
 
 SecDesk updates are private-first: normal operation does not require Internet. Online private GitHub Releases and offline imported bundles share the same verification and installation pipeline.
 
+## Privilege separation
+
+| Area | Path | Who writes |
+| --- | --- | --- |
+| Untrusted inbox | `storage/updates/inbox/` | PHP-FPM / Admin (imports + prepared packages) |
+| Web status mirror | `storage/updates/status.json` | Admin prepare + CLI mirror (never authoritative) |
+| Web maintenance mirror | `storage/updates/maintenance.json` | CLI only (HTTP gate) |
+| Privileged workspace | `var/secdesk-update/` (`update.privileged_root`) | Deploy identity only |
+
+Privileged workspace holds: `update.lock`, `writers.lock`, `journal.json`, `maintenance.json`, `recovery/`, `staging/`, `extract/`, `tools/update-recover.php`, `installed-inventory.json`.
+
+- PHP-FPM must **not** write the privileged root or application code.
+- Prefer a dedicated least-privilege **deploy** user (not root, not `www`).
+- Web-writable JSON is never treated as authoritative recovery state.
+- Apply always copies inbox artifacts into an exclusive trusted staging directory, then verifies and extracts **those** bytes only.
+
 ## Components
 
 | Component | Role |
 | --- | --- |
 | `ReleaseProvider` | Lists/fetches releases (`GitHubReleaseProvider`, `OfflinePackageProvider`) |
-| `PackageVerifier` | SHA-256 + Ed25519 (sodium) manifest verification; ZIP safety |
-| `UpdatePlanner` | Preflight + staging plan (no install mutation) |
-| `BackupService` | Verified recovery points (code, config, DB, storage) |
-| `MaintenanceService` | SecDesk-only maintenance flag (`storage/updates/maintenance.json`) |
+| `PackageVerifier` | SHA-256 + Ed25519 (sodium) manifest verification; exact inventory; ZIP safety |
+| `UpdatePlanner` | Preflight + inbox staging plan (no install mutation) |
+| `BackupService` | Verified recovery points (SQLite `VACUUM INTO`; MariaDB `mariadb-dump`) |
+| `MaintenanceService` | SecDesk-only maintenance (privileged + web mirror; fail closed) |
+| `WriterGate` | Shared/exclusive drain of in-flight writers |
 | `UpdateEngine` | Privileged apply pipeline |
-| `RollbackService` | Restore recovery point |
-| `HealthCheckService` | Post-install checks |
+| `RollbackService` | Restore recovery point under one held lock |
+| `HealthCheckService` | Fresh subprocess bootstrap + schema checks |
 | `ConfigurationMigrator` | Merge new keys; preserve operator settings; set `app.version` |
+| `RecoveryJournal` | Durable privileged phase journal |
 | `UpdateRepository` | History / last check |
 
 ## Trust model
@@ -48,22 +66,37 @@ Manual install packages remain compatible (`bin/build-release-package.php`). Sig
 ## Privileged CLI
 
 ```bash
-php bin/update.php status
+# Deploy user — not PHP-FPM, prefer non-root
+php bin/update.php status          # read-only
 php bin/update.php check [--offline]
 php bin/update.php prepare --version=0.1.0-alpha.4 [--offline]
 php bin/update.php apply --plan=upd-...
-php bin/update.php rollback [--force]
+php bin/update.php rollback --confirm [--force]
 php bin/update.php recover
 ```
 
-- PHP-FPM must **not** write application code and must **not** receive sudo.
-- Admin → Updates may check/import/prepare only. Apply runs as the deploy user after independent CLI re-verification (TOCTOU resistant staging copies).
+Emergency path when `vendor/` or config is broken:
+
+```bash
+php var/secdesk-update/tools/update-recover.php --root=/path/to/app status
+php var/secdesk-update/tools/update-recover.php --root=/path/to/app rollback --confirm
+```
+
+- Admin → Updates may check/import/prepare only. Apply runs as the deploy user after independent CLI re-verification.
 - Do not execute PHP from unverified packages.
+- Manual rollback after a successful update requires `--confirm` (may discard later DB changes).
 
-## Maintenance
+## Maintenance and OPcache
 
-`public/index.php` serves `public/maintenance.php` when maintenance is enabled. This affects only SecDesk. Recovery instructions remain available via CLI even if application code is mid-replace.
+`public/index.php` serves `public/maintenance.php` when maintenance is enabled (privileged file preferred; web mirror fallback; invalid JSON fails closed). This affects only SecDesk.
+
+After apply on PHP-FPM hosts, reload the pool or reset OPcache so workers load the new files (`systemctl reload php-fpm` / panel equivalent). Document the host-specific step in the deploy runbook; the updater cannot safely signal arbitrary FPM pools.
+
+## Database backup strategy
+
+- **SQLite:** `PRAGMA wal_checkpoint(FULL)` then `VACUUM INTO` only (no live-file-copy fallback). DB/WAL/SHM and updater runtime paths are excluded from storage archives. Connections are closed before restore; integrity is checked afterward.
+- **MariaDB:** `mariadb-dump --single-transaction --databases <name>` / restore via `mariadb --one-database` after dropping base tables in the dedicated SecDesk database only. Regex SQL splitting is not used.
 
 ## First upgrade to alpha.3
 
-Alpha.3 introduces the updater. Deploy alpha.3 once via the manual package upgrade (`docs/upgrade.md`), provision the public key, then use the updater for later releases.
+See `docs/upgrade.md` (alpha.2 → alpha.3 bootstrap: migration 005, config merge, public key, privileged root ownership).

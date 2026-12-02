@@ -7,16 +7,37 @@ namespace SecDesk\Update;
 use RuntimeException;
 
 /**
- * Exclusive flock-based update lock.
+ * Exclusive flock-based update lock (one lock across apply and automatic rollback).
  */
 final class UpdateLock
 {
     /** @var resource|null */
     private $handle = null;
 
+    private bool $ownsHandle = false;
+
     public function __construct(
         private readonly string $lockPath,
     ) {
+    }
+
+    /**
+     * Wrap an already-held lock so nested services do not re-acquire.
+     */
+    public static function fromHeld(self $held): self
+    {
+        if (!$held->isHeld()) {
+            throw new RuntimeException('Cannot wrap an unheld update lock.');
+        }
+        $wrapper = new self($held->lockPath);
+        $wrapper->handle = $held->handle;
+        $wrapper->ownsHandle = false;
+        return $wrapper;
+    }
+
+    public function isHeld(): bool
+    {
+        return $this->handle !== null;
     }
 
     public function acquire(): void
@@ -25,12 +46,13 @@ final class UpdateLock
             return;
         }
         $dir = dirname($this->lockPath);
-        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
-            throw new RuntimeException('Unable to create update lock directory.');
-        }
+        PathGuard::assertSafeDirectory($dir, true, 0750);
         if (!is_file($this->lockPath)) {
             touch($this->lockPath);
             chmod($this->lockPath, 0640);
+        }
+        if (is_link($this->lockPath)) {
+            throw new RuntimeException('Update lock path must not be a symlink.');
         }
         $handle = fopen($this->lockPath, 'c+');
         if ($handle === false) {
@@ -44,16 +66,20 @@ final class UpdateLock
         fwrite($handle, (string) getmypid() . ' ' . gmdate('c'));
         fflush($handle);
         $this->handle = $handle;
+        $this->ownsHandle = true;
     }
 
     public function release(): void
     {
-        if ($this->handle === null) {
+        if ($this->handle === null || !$this->ownsHandle) {
+            $this->handle = null;
+            $this->ownsHandle = false;
             return;
         }
         flock($this->handle, LOCK_UN);
         fclose($this->handle);
         $this->handle = null;
+        $this->ownsHandle = false;
     }
 
     public function __destruct()

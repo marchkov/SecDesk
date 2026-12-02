@@ -18,9 +18,10 @@ use SecDesk\Services\Translator;
 use SecDesk\Services\View;
 use SecDesk\Update\ReleaseChannel;
 use SecDesk\Update\ReleaseInfo;
+use SecDesk\Update\RecoveryJournal;
 use SecDesk\Update\UpdateServiceFactory;
-use SecDesk\Update\UpdateStateStore;
 use SecDesk\Update\VersionComparator;
+use SecDesk\Update\WebStatusStore;
 
 final class UpdatesController
 {
@@ -52,7 +53,8 @@ final class UpdatesController
         $factory = new UpdateServiceFactory($this->projectRoot, $this->config, null);
         $factory->requireTokenAbsentFromConfig();
         $factory->paths();
-        $state = $factory->state()->read();
+        // Admin reads the web status mirror; privileged journal is CLI-only.
+        $state = (new WebStatusStore($factory->paths()->webStatusPath()))->read();
         $flash = $_SESSION['flash_updates'] ?? null;
         unset($_SESSION['flash_updates']);
         return Response::html($this->view->render('admin/updates', [
@@ -185,10 +187,11 @@ final class UpdatesController
             $provider->getName(),
             false
         );
-        (new UpdateStateStore($factory->paths()->statePath()))->write([
-            'phase' => 'prepared',
+        // Web must not write the privileged journal — only the inbox + status mirror.
+        (new WebStatusStore($factory->paths()->webStatusPath()))->write([
+            'phase' => RecoveryJournal::PHASE_PREPARED,
             'plan' => $plan,
-            'updated_at' => gmdate('c'),
+            'plan_id' => $plan['id'],
             'prepared_by' => $this->auth->userId(),
         ]);
         $this->audit->write(

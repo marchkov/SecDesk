@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
-Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** Release Management & Updater on `feature/release-updater` (PR pending).
-Latest focus: signed online/offline updater (CLI + Admin UI); private-first.
+Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** Release Management & Updater on `feature/release-updater` (PR #4).
+Latest focus: PR #4 blocking review fixes (privilege separation, recovery journal, DB backup/restore, regression tests).
 
 ## Phase 0
 Accepted and merged (PR #1).
@@ -14,20 +14,21 @@ Accepted and merged (PR #1).
 - **Owner UAT accepted** on PHP 8.5 / Apache / aaPanel / SQLite (eight checks: login, session navigation, version, users, audit, client IP, locale/theme, logout/login).
 
 ## 0.1.0-alpha.3 (this branch — not merged)
-Implemented (pending CI/PR review):
-- Update stack: providers, PackageVerifier (SHA-256 + Ed25519), planner, backup, maintenance, config migrator, engine, rollback, health checks, repository
-- CLI `bin/update.php`; Admin → Updates; migration `005_update_management`
-- Signing via `bin/sign-release-bundle.php`; packaging workflow verifies signed bundles with ephemeral CI keys
-- Docs: `docs/updater.md` + architecture/security/requirements/database/upgrade updates
+### Implemented
+- Update stack with privilege separation: web inbox vs deploy-owned `var/secdesk-update`
+- Recovery journal, single lock across apply/rollback, standalone `bin/update-recover.php`
+- SQLite `VACUUM INTO`; MariaDB `mariadb-dump` / client restore
+- Exact signed inventory; trusted exclusive staging; subprocess health checks; writer drain
+- Admin → Updates prepare-only; CLI apply; docs bootstrap alpha.2→3
 
 ### Verified
-- Local (Windows, no sodium): non-crypto updater tests pass; signed tests skipped
-- CI HEAD `c1c042f`: Quality https://github.com/marchkov/SecDesk/actions/runs/46935621434 (PHP 8.4 + 8.5)
-- Package workflow: https://github.com/marchkov/SecDesk/actions/runs/46935621351
+- Prior CI on `bd37962`: 93 tests / 459 assertions (PHP 8.4 + 8.5) — before trust-boundary rewrite
+- Local Windows: no ext-sodium; signed updater tests skipped until CI
+- Re-run CI required after blocking-review commits
 
 ### Not done
-- Merge / publish (await technical review)
+- Merge / publish (await re-review after blocking fixes)
 - 0.2.0 Nessus Import
 
 ## Next
-Technical review of https://github.com/marchkov/SecDesk/pull/4. Do not start Nessus Import.
+Push blocking-review fixes on PR #4; wait for CI + owner technical re-review. Do not merge/publish. Do not start Nessus Import.

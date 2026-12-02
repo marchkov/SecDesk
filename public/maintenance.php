@@ -4,25 +4,44 @@ declare(strict_types=1);
 
 /**
  * Standalone SecDesk maintenance page (independent of application code being replaced).
- * Served when storage/updates/maintenance.json has enabled=true.
+ * Checks privileged maintenance state first, then the web mirror. Invalid state fails closed.
  */
 
 $root = dirname(__DIR__);
-$stateFile = $root . '/storage/updates/maintenance.json';
+$candidates = [
+    $root . '/var/secdesk-update/maintenance.json',
+    $root . '/storage/updates/maintenance.json',
+];
 $enabled = false;
 $reason = 'SecDesk is temporarily unavailable for maintenance.';
 $phase = null;
-if (is_file($stateFile)) {
+$sawFile = false;
+foreach ($candidates as $stateFile) {
+    if (!is_file($stateFile) || is_link($stateFile)) {
+        continue;
+    }
+    $sawFile = true;
     $raw = file_get_contents($stateFile);
-    if (is_string($raw) && $raw !== '') {
-        $data = json_decode($raw, true);
-        if (is_array($data)) {
-            $enabled = !empty($data['enabled']);
-            if (!empty($data['reason']) && is_string($data['reason'])) {
-                $reason = $data['reason'];
-            }
-            $phase = isset($data['phase']) && is_string($data['phase']) ? $data['phase'] : null;
+    if (!is_string($raw) || $raw === '') {
+        $enabled = true;
+        $reason = 'Maintenance state unreadable (fail closed).';
+        $phase = 'fail_closed';
+        break;
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !array_key_exists('enabled', $data)) {
+        $enabled = true;
+        $reason = 'Maintenance state invalid (fail closed).';
+        $phase = 'fail_closed';
+        break;
+    }
+    if (!empty($data['enabled'])) {
+        $enabled = true;
+        if (!empty($data['reason']) && is_string($data['reason'])) {
+            $reason = $data['reason'];
         }
+        $phase = isset($data['phase']) && is_string($data['phase']) ? $data['phase'] : null;
+        break;
     }
 }
 

@@ -83,8 +83,10 @@ final class Application
      */
     public function handle(Request $request): Response
     {
+        $writerGate = null;
         try {
             $request = $this->bootstrap($request);
+            $writerGate = $this->acquireWriterGateIfNeeded($request);
             $response = $this->dispatch($request);
         } catch (AuthorizationException $exception) {
             $message = $exception->getMessage();
@@ -97,8 +99,34 @@ final class Application
             }
         } catch (Throwable $exception) {
             $response = $this->errorResponse($exception);
+        } finally {
+            $writerGate?->release();
         }
         return $this->securityHeaders($response);
+    }
+
+    /**
+     * Shared writer gate so privileged updates can drain in-flight mutating requests.
+     */
+    private function acquireWriterGateIfNeeded(Request $request): ?\SecDesk\Update\WriterGate
+    {
+        $method = strtoupper($request->method());
+        if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+            return null;
+        }
+        $privileged = (string) ($this->config['update']['privileged_root'] ?? ($this->root . '/var/secdesk-update'));
+        $lockPath = rtrim($privileged, '/\\') . '/writers.lock';
+        if (!is_dir(dirname($lockPath))) {
+            return null;
+        }
+        try {
+            $gate = new \SecDesk\Update\WriterGate($lockPath);
+            $gate->acquireShared(3);
+            return $gate;
+        } catch (Throwable) {
+            // If exclusive update holds the gate, fail closed for writers.
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
+        }
     }
 
     private function bootstrap(Request $request): Request

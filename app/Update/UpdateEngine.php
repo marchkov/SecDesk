@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace SecDesk\Update;
 
-use PDO;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
@@ -62,30 +61,26 @@ final class UpdateEngine
         $lock = new UpdateLock($this->paths->lockPath());
         $lock->acquire();
         try {
-            return $this->applyLocked($config, $plan, $allowDowngrade);
+            return $this->applyLocked($config, $plan, $allowDowngrade, $lock);
         } finally {
             $lock->release();
         }
     }
 
     /**
-     * Resume interrupted update if state requires recovery.
+     * Resume interrupted update if journal requires recovery. Status must not call this.
      *
      * @param array<string, mixed> $config
      * @return array<string, mixed>|null
      */
-    public function recoverIfNeeded(array $config): ?array
+    public function recoverIfNeeded(array $config, ?UpdateLock $heldLock = null): ?array
     {
-        $state = $this->state->read();
-        $phase = (string) ($state['phase'] ?? '');
-        if ($phase === '' || in_array($phase, ['prepared', 'succeeded', 'rolled_back'], true)) {
+        $journal = $this->state->journal();
+        if (!$journal->needsRecovery()) {
             return null;
         }
-        if ($phase === 'failed_needs_rollback' || $phase === 'applying' || $phase === 'migrating') {
-            $rollback = new RollbackService($this->paths, $this->maintenance, $this->state, $this->repository);
-            return $rollback->rollback($config, warnSubsequentChanges: false);
-        }
-        return null;
+        $rollback = new RollbackService($this->paths, $this->maintenance, $this->state, $this->repository);
+        return $rollback->rollback($config, warnSubsequentChanges: false, confirmDestructive: true, heldLock: $heldLock);
     }
 
     /**
@@ -93,15 +88,42 @@ final class UpdateEngine
      * @param array<string, mixed> $plan
      * @return array<string, mixed>
      */
-    private function applyLocked(array $config, array $plan, bool $allowDowngrade): array
+    private function applyLocked(array $config, array $plan, bool $allowDowngrade, UpdateLock $lock): array
     {
+        $planId = PathGuard::assertPlanId((string) ($plan['id'] ?? ''));
         $installed = (string) ($config['app']['version'] ?? '');
         $channel = ReleaseChannel::normalize((string) ($config['update']['channel'] ?? 'stable'));
-        $package = (string) $plan['package'];
-        $manifestPath = (string) $plan['manifest'];
-        $signature = (string) $plan['signature'];
+        $drainSeconds = (int) ($config['update']['drain_seconds'] ?? 15);
 
-        // Privileged CLI must independently re-verify staged artifacts.
+        $inboxPackage = (string) ($plan['inbox_package'] ?? $plan['package'] ?? '');
+        $inboxManifest = (string) ($plan['inbox_manifest'] ?? $plan['manifest'] ?? '');
+        $inboxSignature = (string) ($plan['inbox_signature'] ?? $plan['signature'] ?? '');
+        if ($inboxPackage === '' || $inboxManifest === '' || $inboxSignature === '') {
+            throw new RuntimeException('Prepared plan is missing inbox artifact paths.');
+        }
+
+        // Copy inbox bytes into exclusive trusted staging before any privileged verification.
+        PathGuard::assertPlanId($planId);
+        $trustedDir = $this->paths->trustedStagingRoot() . '/' . $planId . '-' . bin2hex(random_bytes(4));
+        PathGuard::assertSafeDirectory($trustedDir, true, 0750);
+        $package = $trustedDir . '/package.zip';
+        $manifestPath = $trustedDir . '/manifest.json';
+        $signature = $trustedDir . '/manifest.json.sig';
+        PathGuard::assertRegularFileUnder($inboxPackage, $this->paths->inboxRoot());
+        PathGuard::assertRegularFileUnder($inboxManifest, $this->paths->inboxRoot());
+        PathGuard::assertRegularFileUnder($inboxSignature, $this->paths->inboxRoot());
+        PathGuard::exclusiveCopy($inboxPackage, $package);
+        PathGuard::exclusiveCopy($inboxManifest, $manifestPath);
+        PathGuard::exclusiveCopy($inboxSignature, $signature);
+
+        $errors = (new UpdatePlanner($this->paths, $this->verifier))->preflight(
+            $config,
+            (int) (filesize($package) ?: 0)
+        );
+        if ($errors !== []) {
+            throw new RuntimeException('Privileged preflight failed: ' . implode(' ', $errors));
+        }
+
         $verified = $this->verifier->verifyBundle(
             $package,
             $manifestPath,
@@ -112,41 +134,53 @@ final class UpdateEngine
         );
         $manifest = $verified['manifest'];
 
-        $this->maintenance->enable('SecDesk update in progress', 'backup');
-        $this->state->write([
-            'phase' => 'backup',
-            'plan_id' => $plan['id'] ?? null,
+        $journal = $this->state->journal();
+        $this->maintenance->enable('SecDesk update in progress', 'draining');
+        $journal->write([
+            'phase' => RecoveryJournal::PHASE_DRAINING,
+            'plan_id' => $planId,
+            'plan' => $plan,
             'target_version' => $manifest->version,
             'from_version' => $installed,
-            'updated_at' => gmdate('c'),
+            'incoming_files' => $manifest->files,
         ]);
 
-        $pdo = (new ConnectionFactory())->createFromConfig($config);
-        $this->assertWritableForUpdate();
-        $recovery = $this->backups->createRecoveryPoint($config, $installed, $pdo);
-        $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
-
-        $this->state->write([
-            'phase' => 'applying',
-            'plan_id' => $plan['id'] ?? null,
-            'target_version' => $manifest->version,
-            'from_version' => $installed,
-            'recovery_id' => $recovery['id'],
-            'recovery_path' => $recovery['path'],
-            'updated_at' => gmdate('c'),
-        ]);
-        $this->maintenance->enable('SecDesk update in progress', 'applying');
-
-        $extractDir = $this->paths->stagingRoot() . '/extract-' . ($plan['id'] ?? bin2hex(random_bytes(4)));
-        $this->deleteTree($extractDir);
-        if (!mkdir($extractDir, 0750, true) && !is_dir($extractDir)) {
-            throw new RuntimeException('Unable to create extraction directory.');
-        }
-
+        $writers = new WriterGate($this->paths->writersLockPath());
+        $extractDir = $this->paths->extractRoot() . '/' . $planId . '-' . bin2hex(random_bytes(4));
+        $recovery = null;
         try {
+            try {
+                $this->maintenance->drainWriters($writers, $drainSeconds);
+            } catch (\Throwable $e) {
+                $this->maintenance->disable();
+                throw $e;
+            }
+
+            $journal->update(['phase' => RecoveryJournal::PHASE_BACKUP]);
+            $this->maintenance->enable('SecDesk update in progress', 'backup');
+            $this->assertWritableForUpdate();
+            $previousInventory = $this->loadInstalledInventory();
+            // Close DB connections before backup/restore windows by not retaining PDO.
+            $recovery = $this->backups->createRecoveryPoint($config, $installed, $previousInventory);
+            $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
+            $this->installStandaloneRecoverTool();
+
+            $journal->update([
+                'phase' => RecoveryJournal::PHASE_APPLYING,
+                'recovery_id' => $recovery['id'],
+                'recovery_path' => $recovery['path'],
+                'incoming_files' => $manifest->files,
+            ]);
+            $this->maintenance->enable('SecDesk update in progress', 'applying');
+
+            $this->deleteTree($extractDir);
+            PathGuard::assertSafeDirectory($extractDir, true, 0750);
+
+            // Verify+extract the same protected trusted bytes only.
             $this->verifier->extractVerified($package, $manifest, $extractDir);
             $packageRoot = $this->resolvePackageRoot($extractDir, $manifest->version);
-            $this->installManagedFiles($packageRoot, $manifest);
+            $previousManifestFiles = $previousInventory;
+            $this->installManagedFiles($packageRoot, $manifest, $previousManifestFiles);
             $defaults = [];
             $example = $packageRoot . '/config/config.example.php';
             if (is_file($example)) {
@@ -156,15 +190,7 @@ final class UpdateEngine
             }
             $config = $this->configMigrator->migrate($defaults, $manifest->version);
 
-            $this->state->write([
-                'phase' => 'migrating',
-                'plan_id' => $plan['id'] ?? null,
-                'target_version' => $manifest->version,
-                'from_version' => $installed,
-                'recovery_id' => $recovery['id'],
-                'recovery_path' => $recovery['path'],
-                'updated_at' => gmdate('c'),
-            ]);
+            $journal->update(['phase' => RecoveryJournal::PHASE_MIGRATING]);
             $this->maintenance->enable('SecDesk update in progress', 'migrating');
 
             $pdo = (new ConnectionFactory())->createFromConfig($config);
@@ -175,9 +201,12 @@ final class UpdateEngine
             if ($schema < $manifest->schemaVersion) {
                 throw new RuntimeException('Database schema did not reach the required release schema version.');
             }
+            $pdo = null;
 
+            $journal->update(['phase' => RecoveryJournal::PHASE_HEALTH]);
             $this->health->verify($config, $manifest->version, $manifest->schemaVersion);
 
+            $journal->update(['phase' => RecoveryJournal::PHASE_COMMITTING]);
             $result = [
                 'status' => 'succeeded',
                 'from_version' => $installed,
@@ -185,47 +214,80 @@ final class UpdateEngine
                 'recovery_id' => $recovery['id'],
                 'schema_version' => $schema,
             ];
-            $this->state->write([
-                'phase' => 'succeeded',
+            // Preserve recovery identifiers after successful installation for manual rollback.
+            $journal->write([
+                'phase' => RecoveryJournal::PHASE_SUCCEEDED,
                 'result' => $result,
-                'updated_at' => gmdate('c'),
+                'recovery_id' => $recovery['id'],
+                'recovery_path' => $recovery['path'],
+                'from_version' => $installed,
+                'target_version' => $manifest->version,
+                'incoming_files' => $manifest->files,
+                'plan_id' => $planId,
             ]);
-            $this->repository?->record(
-                $installed,
-                $manifest->version,
-                (string) ($plan['source'] ?? 'unknown'),
-                'succeeded',
-                $recovery['id'],
-                ['package_sha256' => $verified['package_sha256']]
-            );
+            try {
+                $this->repository?->record(
+                    $installed,
+                    $manifest->version,
+                    (string) ($plan['source'] ?? 'unknown'),
+                    'succeeded',
+                    $recovery['id'],
+                    ['package_sha256' => $verified['package_sha256']]
+                );
+            } catch (\Throwable) {
+                // History write must not undo a successful install.
+            }
+            $this->storeInstalledInventory($manifest->files);
             $this->maintenance->disable();
             return $result;
         } catch (\Throwable $e) {
-            $this->state->write([
-                'phase' => 'failed_needs_rollback',
+            $recoveryId = is_array($recovery) ? (string) ($recovery['id'] ?? '') : '';
+            $recoveryPath = is_array($recovery) ? (string) ($recovery['path'] ?? '') : '';
+            if ($recoveryId === '') {
+                try {
+                    $this->maintenance->disable();
+                } catch (\Throwable) {
+                }
+                throw $e;
+            }
+            $journal->update([
+                'phase' => RecoveryJournal::PHASE_FAILED_NEEDS_ROLLBACK,
                 'error' => $e->getMessage(),
-                'recovery_id' => $recovery['id'] ?? null,
-                'recovery_path' => $recovery['path'] ?? null,
+                'recovery_id' => $recoveryId,
+                'recovery_path' => $recoveryPath,
                 'from_version' => $installed,
                 'target_version' => $manifest->version,
-                'updated_at' => gmdate('c'),
+                'incoming_files' => $manifest->files,
             ]);
-            $this->repository?->record(
-                $installed,
-                $manifest->version,
-                (string) ($plan['source'] ?? 'unknown'),
-                'failed',
-                $recovery['id'] ?? null,
-                ['error' => $e->getMessage()]
-            );
+            try {
+                $this->repository?->record(
+                    $installed,
+                    $manifest->version,
+                    (string) ($plan['source'] ?? 'unknown'),
+                    'failed',
+                    $recoveryId,
+                    ['error' => $e->getMessage()]
+                );
+            } catch (\Throwable) {
+                // ignore
+            }
             $rollback = new RollbackService($this->paths, $this->maintenance, $this->state, $this->repository);
             try {
-                $rollback->rollback($config, warnSubsequentChanges: false);
+                $rollback->rollback(
+                    $config,
+                    warnSubsequentChanges: false,
+                    confirmDestructive: true,
+                    heldLock: $lock
+                );
             } catch (\Throwable $rollbackError) {
                 $this->maintenance->enable(
-                    'Update failed and rollback failed. Manual recovery required.',
+                    'Update failed and rollback failed. Manual recovery required. See docs/updater.md.',
                     'manual_recovery'
                 );
+                $journal->update([
+                    'phase' => RecoveryJournal::PHASE_MANUAL_RECOVERY,
+                    'error' => 'Update: ' . $e->getMessage() . ' Rollback: ' . $rollbackError->getMessage(),
+                ]);
                 throw new RuntimeException(
                     'Update failed: ' . $e->getMessage()
                     . ' Rollback failed: ' . $rollbackError->getMessage(),
@@ -235,6 +297,7 @@ final class UpdateEngine
             }
             throw new RuntimeException('Update failed and was rolled back: ' . $e->getMessage(), 0, $e);
         } finally {
+            $writers->release();
             $this->deleteTree($extractDir);
         }
     }
@@ -249,22 +312,79 @@ final class UpdateEngine
         }
     }
 
+    private function installStandaloneRecoverTool(): void
+    {
+        $src = $this->paths->root() . '/bin/update-recover.php';
+        $dst = $this->paths->toolsRoot() . '/update-recover.php';
+        if (is_file($src)) {
+            @copy($src, $dst);
+            @chmod($dst, 0750);
+        }
+    }
+
+    /**
+     * Previous signed release inventory (privileged). Empty on first updater-managed release.
+     *
+     * @return array<string, string>
+     */
+    private function loadInstalledInventory(): array
+    {
+        $path = $this->paths->privilegedRoot() . '/installed-inventory.json';
+        if (!is_file($path) || is_link($path)) {
+            return [];
+        }
+        $raw = file_get_contents($path);
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            return [];
+        }
+        $files = [];
+        foreach ($data as $relative => $hash) {
+            if (is_string($relative) && is_string($hash) && $relative !== '' && preg_match('/^[a-f0-9]{64}$/', $hash) === 1) {
+                $files[$relative] = $hash;
+            }
+        }
+        return $files;
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    private function storeInstalledInventory(array $files): void
+    {
+        $path = $this->paths->privilegedRoot() . '/installed-inventory.json';
+        $json = json_encode($files, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        if (!is_string($json)) {
+            return;
+        }
+        try {
+            PathGuard::writeFileVerified($path, $json . "\n");
+            chmod($path, 0640);
+        } catch (\Throwable) {
+            // Non-fatal: next upgrade may skip obsolete removal.
+        }
+    }
+
     private function resolvePackageRoot(string $extractDir, string $version): string
     {
         $candidate = $extractDir . '/SecDesk-' . $version;
         if (is_dir($candidate)) {
             return $candidate;
         }
-        // extractVerified already strips prefix into extractDir
         if (is_dir($extractDir . '/app')) {
             return $extractDir;
         }
         throw new RuntimeException('Extracted package root not found.');
     }
 
-    private function installManagedFiles(string $packageRoot, ReleaseManifest $manifest): void
+    /**
+     * @param array<string, string> $previousFiles
+     */
+    private function installManagedFiles(string $packageRoot, ReleaseManifest $manifest, array $previousFiles): void
     {
-        // Replace managed top-level trees from inventory; preserve config.php, storage, .user.ini.
         foreach (self::MANAGED_TOP_LEVEL as $item) {
             $src = $packageRoot . '/' . $item;
             $dst = $this->paths->root() . '/' . $item;
@@ -272,34 +392,50 @@ final class UpdateEngine
                 continue;
             }
             if (is_dir($src)) {
-                $this->replaceDirectory($src, $dst, $manifest);
+                $this->replaceDirectory($src, $dst, $manifest, $previousFiles);
             } else {
                 $this->copyFile($src, $dst);
             }
         }
-        // public assets except .user.ini
         $publicSrc = $packageRoot . '/public';
         $publicDst = $this->paths->root() . '/public';
         if (is_dir($publicSrc)) {
-            $this->syncPublic($publicSrc, $publicDst);
+            $this->syncPublic($publicSrc, $publicDst, $manifest, $previousFiles);
         }
-        // config.example.php only
         $example = $packageRoot . '/config/config.example.php';
         if (is_file($example)) {
             $this->copyFile($example, $this->paths->root() . '/config/config.example.php');
         }
+        // Remove obsolete managed files only when a prior signed inventory is known.
+        foreach ($previousFiles as $relative => $_hash) {
+            if (isset($manifest->files[$relative])) {
+                continue;
+            }
+            if (str_starts_with($relative, 'storage/') || $relative === 'config/config.php') {
+                continue;
+            }
+            if (strcasecmp(basename($relative), '.user.ini') === 0) {
+                continue;
+            }
+            $absolute = $this->paths->root() . '/' . $relative;
+            if (is_file($absolute) && !is_link($absolute)) {
+                @unlink($absolute);
+            }
+        }
     }
 
-    private function replaceDirectory(string $src, string $dst, ReleaseManifest $manifest): void
+    /**
+     * @param array<string, string> $previousFiles
+     */
+    private function replaceDirectory(string $src, string $dst, ReleaseManifest $manifest, array $previousFiles): void
     {
         if (is_dir($dst)) {
-            // Remove only files that are listed in the NEW inventory under this tree,
-            // then copy. Unmanaged files outside inventory are preserved when not overwritten.
             $this->deleteManagedInventoryFiles($dst, $manifest);
         } else {
-            mkdir($dst, 0750, true);
+            PathGuard::assertSafeDirectory($dst, true, 0750);
         }
         $this->copyTree($src, $dst);
+        unset($previousFiles);
     }
 
     private function deleteManagedInventoryFiles(string $dst, ReleaseManifest $manifest): void
@@ -311,21 +447,25 @@ final class UpdateEngine
         }
         foreach ($manifest->files as $relative => $_hash) {
             $absolute = $this->paths->root() . '/' . $relative;
+            if (is_link($absolute)) {
+                continue;
+            }
             $real = realpath($absolute);
             if ($real === false || !str_starts_with($real, $dstReal)) {
                 continue;
             }
-            if (is_file($real) && !is_link($real)) {
+            if (is_file($real)) {
                 @unlink($real);
             }
         }
     }
 
-    private function syncPublic(string $src, string $dst): void
+    /**
+     * @param array<string, string> $previousFiles
+     */
+    private function syncPublic(string $src, string $dst, ReleaseManifest $manifest, array $previousFiles): void
     {
-        if (!is_dir($dst)) {
-            mkdir($dst, 0750, true);
-        }
+        PathGuard::assertSafeDirectory($dst, true, 0750);
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($src, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::SELF_FIRST
@@ -337,15 +477,18 @@ final class UpdateEngine
             if (strcasecmp(basename($relativePosix), '.user.ini') === 0) {
                 continue;
             }
+            // Keep host maintenance page if package omits it mid-swap; prefer package copy when present.
             $target = $dst . '/' . $relative;
             if ($file->isDir()) {
-                if (!is_dir($target)) {
-                    mkdir($target, 0750, true);
-                }
+                PathGuard::assertSafeDirectory($target, true, 0750);
                 continue;
+            }
+            if (is_link($target)) {
+                throw new RuntimeException('Refusing to overwrite public symlink: ' . $relativePosix);
             }
             $this->copyFile($file->getPathname(), $target);
         }
+        unset($manifest, $previousFiles);
     }
 
     private function copyTree(string $src, string $dst): void
@@ -358,10 +501,11 @@ final class UpdateEngine
         foreach ($iterator as $file) {
             $relative = substr($file->getPathname(), strlen($src) + 1);
             $target = $dst . '/' . $relative;
+            if ($file->isLink()) {
+                throw new RuntimeException('Refusing to copy symlink from package.');
+            }
             if ($file->isDir()) {
-                if (!is_dir($target)) {
-                    mkdir($target, 0750, true);
-                }
+                PathGuard::assertSafeDirectory($target, true, 0750);
                 continue;
             }
             $this->copyFile($file->getPathname(), $target);
@@ -371,11 +515,19 @@ final class UpdateEngine
     private function copyFile(string $src, string $dst): void
     {
         $dir = dirname($dst);
-        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
-            throw new RuntimeException('Unable to create directory for ' . $dst);
-        }
-        if (!copy($src, $dst)) {
+        PathGuard::assertSafeDirectory($dir, true, 0750);
+        $tmp = $dst . '.partial-' . bin2hex(random_bytes(4));
+        if (!copy($src, $tmp)) {
+            @unlink($tmp);
             throw new RuntimeException('Unable to copy file to ' . $dst);
+        }
+        $mode = @fileperms($src);
+        if (!rename($tmp, $dst)) {
+            @unlink($tmp);
+            throw new RuntimeException('Unable to publish file to ' . $dst);
+        }
+        if ($mode !== false) {
+            @chmod($dst, $mode & 0777);
         }
     }
 

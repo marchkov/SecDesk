@@ -31,9 +31,10 @@ final class PackageVerifier
 
     public static function loadPublicKeyFromFile(string $path): self
     {
-        if (!is_file($path) || !is_readable($path)) {
+        if (!is_file($path) || !is_readable($path) || is_link($path)) {
             throw new RuntimeException('Release public key file is missing or unreadable.');
         }
+        PathGuard::assertNoSymlinkAncestors($path);
         $raw = file_get_contents($path);
         if (!is_string($raw) || $raw === '') {
             throw new RuntimeException('Release public key file is empty.');
@@ -63,6 +64,9 @@ final class PackageVerifier
         string $configuredChannel,
         bool $allowDowngrade = false,
     ): array {
+        PathGuard::assertNoSymlinkAncestors($packagePath);
+        PathGuard::assertNoSymlinkAncestors($manifestPath);
+        PathGuard::assertNoSymlinkAncestors($signaturePath);
         $this->assertReadableFile($packagePath, 'package');
         $this->assertReadableFile($manifestPath, 'manifest');
         $this->assertReadableFile($signaturePath, 'signature');
@@ -85,6 +89,7 @@ final class PackageVerifier
         if (!is_array($decoded)) {
             throw new RuntimeException('Manifest JSON is invalid.');
         }
+        $this->assertStrictManifestShape($decoded);
         $manifest = ReleaseManifest::fromArray($decoded);
         if ($manifest->appId !== ReleaseManifest::APP_ID) {
             throw new RuntimeException('Manifest application identifier is not secdesk.');
@@ -92,7 +97,9 @@ final class PackageVerifier
         if ($manifest->formatVersion !== ReleaseManifest::FORMAT_VERSION) {
             throw new RuntimeException('Unsupported manifest format version.');
         }
-        // Signature already covered the exact manifest bytes; decoded fields are enforced below.
+        if ($manifest->files === []) {
+            throw new RuntimeException('Signed manifest inventory must not be empty.');
+        }
 
         if (!ReleaseChannel::allows($configuredChannel, $manifest->channel)) {
             throw new RuntimeException('Release channel is not permitted by configuration.');
@@ -110,6 +117,8 @@ final class PackageVerifier
             throw new RuntimeException('Unauthorized downgrade refused.');
         }
 
+        $this->assertCompatibility($manifest);
+
         $packageHash = hash_file('sha256', $packagePath);
         if (!is_string($packageHash) || !hash_equals($manifest->packageSha256, $packageHash)) {
             throw new RuntimeException('Package SHA-256 does not match the signed manifest.');
@@ -124,17 +133,25 @@ final class PackageVerifier
     }
 
     /**
-     * Extract verified package into $targetDir (must be empty private staging).
+     * Extract verified package into $targetDir using the exact same package bytes already verified.
      */
     public function extractVerified(string $packagePath, ReleaseManifest $manifest, string $targetDir): void
     {
-        if (!is_dir($targetDir) && !mkdir($targetDir, 0750, true) && !is_dir($targetDir)) {
-            throw new RuntimeException('Unable to create extraction directory.');
+        PathGuard::assertSafeDirectory($targetDir, true, 0750);
+        PathGuard::assertNoSymlinkAncestors($packagePath);
+        if (is_link($packagePath) || !is_file($packagePath)) {
+            throw new RuntimeException('Package path is unsafe for extraction.');
         }
+        $hash = hash_file('sha256', $packagePath);
+        if (!is_string($hash) || !hash_equals($manifest->packageSha256, $hash)) {
+            throw new RuntimeException('Package bytes changed after verification (TOCTOU).');
+        }
+
         $zip = new ZipArchive();
         if ($zip->open($packagePath) !== true) {
             throw new RuntimeException('Unable to open package ZIP.');
         }
+        $extracted = [];
         try {
             $prefix = 'SecDesk-' . $manifest->version . '/';
             $written = 0;
@@ -144,6 +161,7 @@ final class PackageVerifier
                     throw new RuntimeException('ZIP entry name is invalid.');
                 }
                 $this->assertSafeZipName($name);
+                $this->assertNotSymlinkEntry($zip, $i, $name);
                 if (str_ends_with($name, '/')) {
                     continue;
                 }
@@ -151,8 +169,8 @@ final class PackageVerifier
                     throw new RuntimeException('ZIP entry is outside the expected package prefix.');
                 }
                 $relative = substr($name, strlen($prefix));
-                if ($relative === '') {
-                    continue;
+                if ($relative === '' || !isset($manifest->files[$relative])) {
+                    throw new RuntimeException('ZIP entry missing from signed inventory: ' . $relative);
                 }
                 $stat = $zip->statIndex($i);
                 $size = is_array($stat) ? (int) ($stat['size'] ?? 0) : 0;
@@ -162,14 +180,13 @@ final class PackageVerifier
                 }
                 $dest = $targetDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
                 $destDir = dirname($dest);
-                if (!is_dir($destDir) && !mkdir($destDir, 0750, true) && !is_dir($destDir)) {
-                    throw new RuntimeException('Unable to create destination directory for ZIP entry.');
-                }
+                PathGuard::assertSafeDirectory($destDir, true, 0750);
                 $stream = $zip->getStream($name);
                 if ($stream === false) {
                     throw new RuntimeException('Unable to read ZIP entry stream.');
                 }
-                $out = fopen($dest, 'wb');
+                $tmp = $dest . '.partial-' . bin2hex(random_bytes(4));
+                $out = fopen($tmp, 'wb');
                 if ($out === false) {
                     fclose($stream);
                     throw new RuntimeException('Unable to write extracted file.');
@@ -177,15 +194,67 @@ final class PackageVerifier
                 stream_copy_to_stream($stream, $out);
                 fclose($stream);
                 fclose($out);
-                if (isset($manifest->files[$relative])) {
-                    $hash = hash_file('sha256', $dest);
-                    if (!is_string($hash) || !hash_equals($manifest->files[$relative], $hash)) {
-                        throw new RuntimeException('Extracted file hash mismatch: ' . $relative);
-                    }
+                if (!rename($tmp, $dest)) {
+                    @unlink($tmp);
+                    throw new RuntimeException('Unable to finalize extracted file.');
                 }
+                $fileHash = hash_file('sha256', $dest);
+                if (!is_string($fileHash) || !hash_equals($manifest->files[$relative], $fileHash)) {
+                    throw new RuntimeException('Extracted file hash mismatch: ' . $relative);
+                }
+                $extracted[$relative] = true;
             }
         } finally {
             $zip->close();
+        }
+        foreach ($manifest->files as $relative => $_hash) {
+            if (!isset($extracted[$relative])) {
+                throw new RuntimeException('Signed inventory file missing from archive: ' . $relative);
+            }
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $decoded
+     */
+    private function assertStrictManifestShape(array $decoded): void
+    {
+        foreach (['format_version', 'app_id', 'version', 'channel', 'package_sha256', 'schema_version', 'files'] as $key) {
+            if (!array_key_exists($key, $decoded)) {
+                throw new RuntimeException('Manifest missing required field: ' . $key);
+            }
+        }
+        if (!is_array($decoded['files'])) {
+            throw new RuntimeException('Manifest files inventory must be an object.');
+        }
+        foreach ($decoded['files'] as $path => $hash) {
+            if (!is_string($path) || $path === '' || str_contains($path, '..') || str_starts_with($path, '/')) {
+                throw new RuntimeException('Manifest inventory path is unsafe.');
+            }
+            if (!is_string($hash) || preg_match('/^[a-f0-9]{64}$/', strtolower($hash)) !== 1) {
+                throw new RuntimeException('Manifest inventory hash is invalid.');
+            }
+        }
+    }
+
+    private function assertCompatibility(ReleaseManifest $manifest): void
+    {
+        $compat = $manifest->compatibility;
+        $minPhp = isset($compat['min_php']) && is_string($compat['min_php']) ? $compat['min_php'] : null;
+        if ($minPhp !== null && version_compare(PHP_VERSION, $minPhp, '<')) {
+            throw new RuntimeException('Host PHP version does not satisfy signed compatibility.min_php.');
+        }
+        $extensions = $compat['extensions'] ?? null;
+        if (is_array($extensions)) {
+            foreach ($extensions as $ext) {
+                if (is_string($ext) && $ext !== '' && !extension_loaded($ext)) {
+                    throw new RuntimeException('Missing required extension from signed compatibility: ' . $ext);
+                }
+            }
+        }
+        $maxSchema = $compat['max_schema_version'] ?? null;
+        if (is_int($maxSchema) && $manifest->schemaVersion > $maxSchema) {
+            throw new RuntimeException('Manifest schema_version exceeds compatibility.max_schema_version.');
         }
     }
 
@@ -200,6 +269,7 @@ final class PackageVerifier
                 throw new RuntimeException('Package contains too many entries.');
             }
             $seen = [];
+            $archiveFiles = [];
             $total = 0;
             $prefix = 'SecDesk-' . $manifest->version . '/';
             for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -208,14 +278,22 @@ final class PackageVerifier
                     throw new RuntimeException('ZIP entry name missing.');
                 }
                 $this->assertSafeZipName($name);
+                $this->assertNotSymlinkEntry($zip, $i, $name);
                 $normalized = strtolower(rtrim(str_replace('\\', '/', $name), '/'));
-                if (isset($seen[$normalized])) {
+                // Alias collision: foo/bar and foo//bar / Foo/Bar
+                $alias = preg_replace('#/+#', '/', $normalized) ?? $normalized;
+                if (isset($seen[$alias])) {
                     throw new RuntimeException('Duplicate or conflicting ZIP entries detected.');
                 }
-                $seen[$normalized] = true;
-                if (!str_ends_with($name, '/') && !str_starts_with($name, $prefix)) {
+                $seen[$alias] = true;
+                if (str_ends_with($name, '/')) {
+                    continue;
+                }
+                if (!str_starts_with($name, $prefix)) {
                     throw new RuntimeException('ZIP entry escapes package prefix.');
                 }
+                $relative = substr($name, strlen($prefix));
+                $archiveFiles[$relative] = true;
                 $stat = $zip->statIndex($i);
                 if (is_array($stat)) {
                     $total += (int) ($stat['size'] ?? 0);
@@ -224,8 +302,29 @@ final class PackageVerifier
                     throw new RuntimeException('Package uncompressed size exceeds limit.');
                 }
             }
+            ksort($archiveFiles);
+            $inventory = $manifest->files;
+            ksort($inventory);
+            if (array_keys($archiveFiles) !== array_keys($inventory)) {
+                throw new RuntimeException('Archive file set does not exactly match signed inventory.');
+            }
         } finally {
             $zip->close();
+        }
+    }
+
+    private function assertNotSymlinkEntry(ZipArchive $zip, int $index, string $name): void
+    {
+        // Unix symlink: external attributes mode type 0120000 in high 16 bits.
+        $opsys = 0;
+        $attr = 0;
+        if ($zip->getExternalAttributesIndex($index, $opsys, $attr)) {
+            if ($opsys === ZipArchive::OPSYS_UNIX) {
+                $mode = ($attr >> 16) & 0xFFFF;
+                if (($mode & 0xF000) === 0xA000) {
+                    throw new RuntimeException('ZIP symbolic link rejected: ' . $name);
+                }
+            }
         }
     }
 
@@ -243,7 +342,6 @@ final class PackageVerifier
                 throw new RuntimeException('ZIP path traversal rejected.');
             }
         }
-        // ZipArchive may expose link types via getExternalAttributesIndex — reject symlink bit when present.
     }
 
     private function readSignature(string $path): string
@@ -268,8 +366,7 @@ final class PackageVerifier
         if (!is_file($path) || !is_readable($path) || is_link($path)) {
             throw new RuntimeException('Invalid or unsafe ' . $label . ' path.');
         }
-        $real = realpath($path);
-        if ($real === false) {
+        if (realpath($path) === false) {
             throw new RuntimeException('Unable to resolve ' . $label . ' path.');
         }
     }

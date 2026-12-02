@@ -7,12 +7,14 @@ namespace SecDesk\Update;
 use RuntimeException;
 
 /**
- * SecDesk-only maintenance state (does not affect other hosted applications).
+ * SecDesk-only maintenance state. Authoritative file is privileged; a web mirror
+ * keeps public/index.php working during code replacement. Invalid state fails closed.
  */
 final class MaintenanceService
 {
     public function __construct(
-        private readonly string $statePath,
+        private readonly string $privilegedPath,
+        private readonly ?string $webMirrorPath = null,
     ) {
     }
 
@@ -38,7 +40,7 @@ final class MaintenanceService
 
     public function isEnabled(): bool
     {
-        return (bool) ($this->read()['enabled'] ?? false);
+        return (bool) ($this->status()['enabled'] ?? false);
     }
 
     /**
@@ -46,23 +48,64 @@ final class MaintenanceService
      */
     public function status(): array
     {
-        return $this->read();
+        return $this->readAuthoritative();
+    }
+
+    /**
+     * Drain in-flight writers after maintenance is enabled.
+     */
+    public function drainWriters(WriterGate $gate, int $drainSeconds): void
+    {
+        $gate->acquireExclusive($drainSeconds);
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function read(): array
+    private function readAuthoritative(): array
     {
-        if (!is_file($this->statePath)) {
+        if (!is_file($this->privilegedPath)) {
+            // Fall back to web mirror only to detect fail-closed / stuck maintenance.
+            if ($this->webMirrorPath !== null && is_file($this->webMirrorPath)) {
+                return $this->decodeFailClosed($this->webMirrorPath);
+            }
             return ['enabled' => false];
         }
-        $raw = file_get_contents($this->statePath);
+        return $this->decodeFailClosed($this->privilegedPath);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodeFailClosed(string $path): array
+    {
+        if (is_link($path)) {
+            return [
+                'enabled' => true,
+                'reason' => 'Maintenance state path is a symlink (fail closed).',
+                'phase' => 'fail_closed',
+                'since' => gmdate('c'),
+            ];
+        }
+        $raw = file_get_contents($path);
         if (!is_string($raw) || $raw === '') {
-            return ['enabled' => false];
+            return [
+                'enabled' => true,
+                'reason' => 'Maintenance state unreadable (fail closed).',
+                'phase' => 'fail_closed',
+                'since' => gmdate('c'),
+            ];
         }
         $data = json_decode($raw, true);
-        return is_array($data) ? $data : ['enabled' => false];
+        if (!is_array($data) || !array_key_exists('enabled', $data)) {
+            return [
+                'enabled' => true,
+                'reason' => 'Maintenance state invalid (fail closed).',
+                'phase' => 'fail_closed',
+                'since' => gmdate('c'),
+            ];
+        }
+        return $data;
     }
 
     /**
@@ -70,22 +113,19 @@ final class MaintenanceService
      */
     private function write(array $state): void
     {
-        $dir = dirname($this->statePath);
-        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
-            throw new RuntimeException('Unable to create maintenance state directory.');
-        }
         $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if (!is_string($json)) {
             throw new RuntimeException('Unable to encode maintenance state.');
         }
-        $tmp = $this->statePath . '.tmp';
-        if (file_put_contents($tmp, $json) === false) {
-            throw new RuntimeException('Unable to write maintenance state.');
+        PathGuard::writeFileVerified($this->privilegedPath, $json . "\n");
+        chmod($this->privilegedPath, 0640);
+        if ($this->webMirrorPath !== null) {
+            try {
+                PathGuard::writeFileVerified($this->webMirrorPath, $json . "\n");
+                chmod($this->webMirrorPath, 0640);
+            } catch (\Throwable) {
+                // Privileged write succeeded; mirror best-effort for HTTP gate.
+            }
         }
-        if (!rename($tmp, $this->statePath)) {
-            @unlink($tmp);
-            throw new RuntimeException('Unable to publish maintenance state.');
-        }
-        chmod($this->statePath, 0640);
     }
 }

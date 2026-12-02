@@ -8,17 +8,19 @@ use RuntimeException;
 
 /**
  * Preflight + plan construction. Failed preflight must not mutate the install.
+ * Web prepare stages into the untrusted inbox; CLI apply copies into exclusive trusted staging.
  *
  * @phpstan-type Plan array{
  *   id:string,
  *   version:string,
  *   channel:string,
  *   source:string,
- *   package:string,
- *   manifest:string,
- *   signature:string,
+ *   inbox_package:string,
+ *   inbox_manifest:string,
+ *   inbox_signature:string,
  *   package_sha256:string,
  *   schema_version:int,
+ *   package_bytes:int,
  *   created_at:string,
  *   status:string
  * }
@@ -36,7 +38,7 @@ final class UpdatePlanner
      * @param array<string, mixed> $config
      * @return list<string>
      */
-    public function preflight(array $config, ?string $backupDestination = null): array
+    public function preflight(array $config, ?int $packageBytes = null, ?ReleaseManifest $manifest = null): array
     {
         $errors = [];
         if (version_compare(PHP_VERSION, '8.4.0', '<')) {
@@ -47,9 +49,14 @@ final class UpdatePlanner
                 $errors[] = 'Missing PHP extension: ' . $ext;
             }
         }
+        $required = $this->estimateDiskRequirement($packageBytes);
         $free = @disk_free_space($this->paths->root());
-        if ($free !== false && $free < 100 * 1024 * 1024) {
-            $errors[] = 'Insufficient disk space (need at least 100 MiB free).';
+        $privFree = @disk_free_space($this->paths->privilegedRoot());
+        if ($free !== false && $free < $required) {
+            $errors[] = 'Insufficient disk space on application volume (need ~' . $this->formatBytes($required) . ').';
+        }
+        if ($privFree !== false && $privFree < $required) {
+            $errors[] = 'Insufficient disk space on privileged update volume.';
         }
         foreach (['app', 'bin', 'config', 'public', 'storage', 'vendor'] as $dir) {
             $path = $this->paths->root() . '/' . $dir;
@@ -61,14 +68,16 @@ final class UpdatePlanner
             $errors[] = 'config/config.php is not readable.';
         }
         $key = $this->paths->publicKeyPath($config);
-        if (!is_readable($key)) {
+        if (!is_readable($key) || is_link($key)) {
             $errors[] = 'Release public key is not provisioned: ' . $key;
         }
-        $backupRoot = $backupDestination ?? $this->paths->backupRoot();
-        if (!is_dir($backupRoot) && !@mkdir($backupRoot, 0750, true) && !is_dir($backupRoot)) {
-            $errors[] = 'Backup destination is not writable.';
-        } elseif (!is_writable($backupRoot)) {
-            $errors[] = 'Backup destination is not writable.';
+        try {
+            PathGuard::assertSafeDirectory($this->paths->backupRoot(), true, 0750);
+            if (!is_writable($this->paths->backupRoot())) {
+                $errors[] = 'Backup destination is not writable.';
+            }
+        } catch (\Throwable $e) {
+            $errors[] = 'Backup destination error: ' . $e->getMessage();
         }
         $version = (string) ($config['app']['version'] ?? '');
         try {
@@ -76,10 +85,34 @@ final class UpdatePlanner
         } catch (\Throwable) {
             $errors[] = 'Installed application version is invalid.';
         }
+        if ($manifest !== null) {
+            $minPhp = $manifest->compatibility['min_php'] ?? null;
+            if (is_string($minPhp) && version_compare(PHP_VERSION, $minPhp, '<')) {
+                $errors[] = 'PHP version below signed compatibility.min_php.';
+            }
+        }
+        $lock = new UpdateLock($this->paths->lockPath());
+        try {
+            // Detect existing exclusive lock without holding it permanently.
+            $probe = fopen($this->paths->lockPath(), 'c+');
+            if (is_resource($probe)) {
+                if (!flock($probe, LOCK_EX | LOCK_NB)) {
+                    $errors[] = 'An update lock is already held.';
+                } else {
+                    flock($probe, LOCK_UN);
+                }
+                fclose($probe);
+            }
+        } catch (\Throwable) {
+            // ignore probe failures; apply will enforce
+        }
+        unset($lock);
         return $errors;
     }
 
     /**
+     * Stage into the web-writable inbox. Privileged apply must re-copy and re-verify.
+     *
      * @param array<string, mixed> $config
      * @return Plan
      */
@@ -91,7 +124,9 @@ final class UpdatePlanner
         string $source,
         bool $allowDowngrade = false,
     ): array {
-        $errors = $this->preflight($config);
+        $packageBytes = filesize($package);
+        $packageBytes = is_int($packageBytes) ? $packageBytes : 0;
+        $errors = $this->preflight($config, $packageBytes);
         if ($errors !== []) {
             throw new RuntimeException('Preflight failed: ' . implode(' ', $errors));
         }
@@ -106,28 +141,23 @@ final class UpdatePlanner
             $allowDowngrade
         );
         $manifestObj = $verified['manifest'];
+        $compatErrors = $this->preflight($config, $packageBytes, $manifestObj);
+        if ($compatErrors !== []) {
+            throw new RuntimeException('Preflight failed: ' . implode(' ', $compatErrors));
+        }
+
         $id = 'upd-' . preg_replace('/[^A-Za-z0-9.\-]+/', '-', $manifestObj->version)
             . '-' . bin2hex(random_bytes(4));
-        $stage = $this->paths->stagingRoot() . '/' . $id;
-        if (!mkdir($stage, 0750, true) && !is_dir($stage)) {
-            throw new RuntimeException('Unable to create staging directory.');
-        }
+        PathGuard::assertPlanId($id);
+        $stage = $this->paths->planInboxDir($id);
+        PathGuard::assertSafeDirectory($stage, true, 0750);
         $stagedPackage = $stage . '/package.zip';
         $stagedManifest = $stage . '/manifest.json';
         $stagedSignature = $stage . '/manifest.json.sig';
-        foreach (
-            [
-                $package => $stagedPackage,
-                $manifest => $stagedManifest,
-                $signature => $stagedSignature,
-            ] as $src => $dst
-        ) {
-            if (!copy($src, $dst)) {
-                throw new RuntimeException('Unable to stage verified artifacts.');
-            }
-            chmod($dst, 0640);
-        }
-        // Re-verify staged copies to mitigate TOCTOU / replacement races before recording the plan.
+        PathGuard::exclusiveCopy($package, $stagedPackage);
+        PathGuard::exclusiveCopy($manifest, $stagedManifest);
+        PathGuard::exclusiveCopy($signature, $stagedSignature);
+        // Re-verify inbox copies (still untrusted for privileged apply).
         $this->verifier->verifyBundle(
             $stagedPackage,
             $stagedManifest,
@@ -141,13 +171,33 @@ final class UpdatePlanner
             'version' => $manifestObj->version,
             'channel' => $manifestObj->channel,
             'source' => $source,
+            'inbox_package' => $stagedPackage,
+            'inbox_manifest' => $stagedManifest,
+            'inbox_signature' => $stagedSignature,
+            // Legacy keys kept for transitional callers; apply must ignore these for trust.
             'package' => $stagedPackage,
             'manifest' => $stagedManifest,
             'signature' => $stagedSignature,
             'package_sha256' => $verified['package_sha256'],
             'schema_version' => $manifestObj->schemaVersion,
+            'package_bytes' => $packageBytes,
             'created_at' => gmdate('c'),
             'status' => 'prepared',
         ];
+    }
+
+    private function estimateDiskRequirement(?int $packageBytes): int
+    {
+        $base = 150 * 1024 * 1024;
+        if ($packageBytes === null || $packageBytes <= 0) {
+            return $base;
+        }
+        // Package + extract + application backup zip + storage zip headroom.
+        return max($base, ($packageBytes * 6) + (100 * 1024 * 1024));
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        return (string) (int) ceil($bytes / (1024 * 1024)) . ' MiB';
     }
 }

@@ -211,8 +211,10 @@ See `docs/updater.md`. Summary:
 
 1. Online (optional): private GitHub Releases via read-only token env/file.
 2. Offline: import signed bundles (ZIP + `manifest.json` + `.sig`) with no Internet.
-3. Admin → Updates prepares; `php bin/update.php apply` installs as the deploy user.
+3. Admin → Updates prepares into the web inbox; `php bin/update.php apply --plan=...` installs as the **deploy** user (not PHP-FPM, prefer non-root).
 4. Provision `config/keys/secdesk-release.pub` independently of packages.
+5. Own `var/secdesk-update` (`update.privileged_root`) as the deploy user (`0750`); PHP-FPM must not write it.
+6. After apply, reload PHP-FPM / reset OPcache so workers load new code.
 
 Update channels must not upload vulnerability, inventory or infrastructure data. Normal day-to-day operation must not require outbound Internet.
 

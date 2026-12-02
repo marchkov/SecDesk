@@ -133,7 +133,7 @@ final class FoundationHarness
     private function mirrorProject(string $target): void
     {
         $src = dirname(__DIR__, 2);
-        foreach (['app', 'database', 'lang', 'bin'] as $dir) {
+        foreach (['app', 'database', 'lang', 'bin', 'docs'] as $dir) {
             $this->copyTree($src . '/' . $dir, $target . '/' . $dir);
         }
         mkdir($target . '/config', 0770, true);
@@ -141,8 +141,42 @@ final class FoundationHarness
         if (is_file($src . '/config/.htaccess')) {
             copy($src . '/config/.htaccess', $target . '/config/.htaccess');
         }
-        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public'] as $dir) {
+        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public', 'var/secdesk-update'] as $dir) {
             mkdir($target . '/' . $dir, 0770, true);
+        }
+        if (is_file($src . '/public/index.php')) {
+            copy($src . '/public/index.php', $target . '/public/index.php');
+        }
+        if (is_file($src . '/public/maintenance.php')) {
+            copy($src . '/public/maintenance.php', $target . '/public/maintenance.php');
+        }
+        foreach (['composer.json', 'composer.lock'] as $file) {
+            if (is_file($src . '/' . $file)) {
+                copy($src . '/' . $file, $target . '/' . $file);
+            }
+        }
+        // Prefer a directory junction/symlink to vendor for realistic health checks; fall back to copy autoload only.
+        $vendorSrc = $src . '/vendor';
+        $vendorDst = $target . '/vendor';
+        if (is_dir($vendorSrc)) {
+            if (PHP_OS_FAMILY === 'Windows') {
+                // Junction does not require admin privileges.
+                $cmd = 'cmd /c mklink /J ' . escapeshellarg($vendorDst) . ' ' . escapeshellarg($vendorSrc);
+                exec($cmd . ' 2>NUL', $out, $code);
+                if ($code !== 0 || !is_dir($vendorDst)) {
+                    mkdir($vendorDst, 0770, true);
+                    if (is_file($vendorSrc . '/autoload.php')) {
+                        copy($vendorSrc . '/autoload.php', $vendorDst . '/autoload.php');
+                    }
+                }
+            } else {
+                if (!@symlink($vendorSrc, $vendorDst)) {
+                    mkdir($vendorDst, 0770, true);
+                    if (is_file($vendorSrc . '/autoload.php')) {
+                        copy($vendorSrc . '/autoload.php', $vendorDst . '/autoload.php');
+                    }
+                }
+            }
         }
     }
 

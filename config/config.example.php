@@ -32,6 +32,10 @@ return [
         'github_token_file' => null,
         'public_key_path' => __DIR__ . '/keys/secdesk-release.pub',
         'allow_downgrade' => false,
+        // Deploy-owned workspace (lock, journal, recovery, trusted staging). Must NOT be under storage/.
+        // Own as the deploy identity; PHP-FPM must not write here. Prefer a dedicated least-privilege user.
+        'privileged_root' => __DIR__ . '/../var/secdesk-update',
+        'drain_seconds' => 15,
     ],
 
     'database' => [

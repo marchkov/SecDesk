@@ -10,27 +10,48 @@ declare(strict_types=1);
  *   php bin/update.php check [--offline]
  *   php bin/update.php prepare --version=X.Y.Z [--offline] [--allow-downgrade]
  *   php bin/update.php apply --plan=upd-... [--allow-downgrade]
- *   php bin/update.php rollback [--force]
+ *   php bin/update.php rollback --confirm [--force]
+ *   php bin/update.php recover
  *
- * Web/PHP-FPM must not run apply/rollback. Stage via Admin → Updates, then run apply as the deploy user.
+ * Prefer a dedicated least-privilege deploy identity (not root, not PHP-FPM).
+ * Web/PHP-FPM must not run apply/rollback/recover. Stage via Admin → Updates, then apply here.
+ *
+ * If autoload/config/DB are broken, use bin/update-recover.php or the copy under
+ * var/secdesk-update/tools/update-recover.php.
  */
 
+use SecDesk\Update\PathGuard;
+use SecDesk\Update\RecoveryJournal;
 use SecDesk\Update\ReleaseChannel;
 use SecDesk\Update\ReleaseInfo;
+use SecDesk\Update\UpdateLock;
 use SecDesk\Update\UpdateServiceFactory;
-use SecDesk\Update\UpdateStateStore;
+use SecDesk\Update\WebStatusStore;
 
 $root = dirname(__DIR__);
-require $root . '/vendor/autoload.php';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "bin/update.php must be run from the CLI.\n");
     exit(1);
 }
 
+$argv = $_SERVER['argv'] ?? [];
+$command = $argv[1] ?? 'status';
+/** @var list<string> $optionArgs */
+$optionArgs = array_values(array_map(static fn ($v): string => (string) $v, array_slice($argv, 2)));
+$options = parseOptions($optionArgs);
+
+// Standalone recovery path when vendor is broken.
+if (in_array($command, ['recover', 'rollback'], true) && !is_file($root . '/vendor/autoload.php')) {
+    require $root . '/bin/update-recover.php';
+    exit(0);
+}
+
+require $root . '/vendor/autoload.php';
+
 $configFile = $root . '/config/config.php';
 if (!is_file($configFile)) {
-    fwrite(STDERR, "config/config.php not found. Install SecDesk before updating.\n");
+    fwrite(STDERR, "config/config.php not found. For emergency SQLite rollback use bin/update-recover.php --root=...\n");
     exit(1);
 }
 
@@ -40,32 +61,14 @@ $factory = new UpdateServiceFactory($root, $config, null);
 $factory->requireTokenAbsentFromConfig();
 $paths = $factory->paths();
 
-$argv = $_SERVER['argv'] ?? [];
-$command = $argv[1] ?? 'status';
-/** @var list<string> $optionArgs */
-$optionArgs = array_values(array_map(static fn ($v): string => (string) $v, array_slice($argv, 2)));
-$options = parseOptions($optionArgs);
-
 try {
-    // Recover interrupted updates before other commands.
-    if (in_array($command, ['status', 'apply', 'rollback', 'recover'], true)) {
-        // Engine recovery needs PDO — reconnect via factory with connection.
-        $pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
-        $factory = new UpdateServiceFactory($root, $config, $pdo);
-        $recovered = $factory->engine()->recoverIfNeeded($config);
-        if ($recovered !== null && $command === 'recover') {
-            fwrite(STDOUT, json_encode($recovered, JSON_PRETTY_PRINT) . PHP_EOL);
-            exit(0);
-        }
-    }
-
     match ($command) {
         'status' => cmdStatus($factory, $config),
         'check' => cmdCheck($factory, $config, $options),
         'prepare' => cmdPrepare($factory, $config, $options),
         'apply' => cmdApply($factory, $config, $options),
         'rollback' => cmdRollback($factory, $config, $options),
-        'recover' => fwrite(STDOUT, "No interrupted update to recover.\n") ?: null,
+        'recover' => cmdRecover($factory, $config),
         default => throw new InvalidArgumentException(
             "Unknown command '{$command}'. Use status|check|prepare|apply|rollback|recover."
         ),
@@ -93,19 +96,29 @@ function parseOptions(array $args): array
 }
 
 /**
+ * Read-only status — never mutates or auto-recovers.
+ *
  * @param array<string, mixed> $config
  */
 function cmdStatus(UpdateServiceFactory $factory, array $config): void
 {
-    $state = $factory->state()->read();
-    $maintenance = $factory->maintenance()->status();
+    $journal = [];
+    try {
+        $journal = $factory->state()->read();
+    } catch (Throwable $e) {
+        $journal = ['error' => $e->getMessage()];
+    }
+    $web = (new WebStatusStore($factory->paths()->webStatusPath()))->read();
     $payload = [
         'installed_version' => $config['app']['version'] ?? null,
         'channel' => ReleaseChannel::normalize((string) ($config['update']['channel'] ?? 'stable')),
         'online_enabled' => (bool) ($config['update']['online_enabled'] ?? false),
-        'maintenance' => $maintenance,
-        'state' => $state,
+        'privileged_root' => $factory->paths()->privilegedRoot(),
+        'maintenance' => $factory->maintenance()->status(),
+        'journal' => $journal,
+        'web_status' => $web,
         'public_key' => is_readable($factory->paths()->publicKeyPath($config)),
+        'read_only' => true,
     ];
     fwrite(STDOUT, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
 }
@@ -118,7 +131,6 @@ function cmdCheck(UpdateServiceFactory $factory, array $config, array $options):
 {
     $channel = ReleaseChannel::normalize((string) ($config['update']['channel'] ?? 'stable'));
     $offline = !empty($options['offline']);
-    $releases = [];
     if ($offline) {
         $releases = $factory->offlineProvider()->listReleases($channel);
     } else {
@@ -129,13 +141,6 @@ function cmdCheck(UpdateServiceFactory $factory, array $config, array $options):
         $releases = $online->listReleases($channel);
     }
     $installed = (string) ($config['app']['version'] ?? '');
-    $available = null;
-    foreach ($releases as $release) {
-        if ($available === null || $release->version > $available) {
-            // Prefer VersionComparator
-            $available = $release->version;
-        }
-    }
     $cmp = new SecDesk\Update\VersionComparator();
     $newest = null;
     foreach ($releases as $release) {
@@ -189,11 +194,18 @@ function cmdPrepare(UpdateServiceFactory $factory, array $config, array $options
         $provider->getName(),
         $allowDowngrade
     );
-    $state = new UpdateStateStore($factory->paths()->statePath());
-    $state->write([
-        'phase' => 'prepared',
+    // CLI prepare may also seed the privileged journal as prepared (not mutating install).
+    $factory->state()->write([
+        'phase' => RecoveryJournal::PHASE_PREPARED,
         'plan' => $plan,
-        'updated_at' => gmdate('c'),
+        'plan_id' => $plan['id'],
+        'target_version' => $plan['version'],
+        'from_version' => $config['app']['version'] ?? null,
+    ]);
+    (new WebStatusStore($factory->paths()->webStatusPath()))->write([
+        'phase' => RecoveryJournal::PHASE_PREPARED,
+        'plan' => $plan,
+        'plan_id' => $plan['id'],
     ]);
     fwrite(STDOUT, json_encode([
         'message' => 'Update prepared. Run apply as the deploy user.',
@@ -210,18 +222,75 @@ function cmdApply(UpdateServiceFactory $factory, array $config, array $options):
 {
     $pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
     $factory = new UpdateServiceFactory($factory->paths()->root(), $config, $pdo);
-    $planId = isset($options['plan']) && is_string($options['plan']) ? $options['plan'] : '';
-    $state = $factory->state()->read();
-    $plan = is_array($state['plan'] ?? null) ? $state['plan'] : null;
-    if ($planId !== '' && is_array($plan) && ($plan['id'] ?? null) !== $planId) {
-        throw new RuntimeException('Plan id does not match the prepared update state.');
+    $planId = isset($options['plan']) && is_string($options['plan']) ? PathGuard::assertPlanId($options['plan']) : '';
+    if ($planId === '') {
+        throw new InvalidArgumentException('--plan=upd-... is required.');
     }
-    if (!is_array($plan)) {
-        throw new RuntimeException('No prepared plan. Run prepare first.');
+
+    $lock = new UpdateLock($factory->paths()->lockPath());
+    $lock->acquire();
+    try {
+        $recovered = $factory->engine()->recoverIfNeeded($config, $lock);
+        if ($recovered !== null) {
+            fwrite(STDOUT, json_encode([
+                'message' => 'Interrupted update recovered before apply.',
+                'recovery' => $recovered,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+        }
+
+        $plan = resolvePlan($factory, $planId);
+        $allowDowngrade = !empty($options['allow-downgrade']);
+        // Re-run apply under the same process lock: engine acquires its own lock — release first.
+    } finally {
+        $lock->release();
     }
-    $allowDowngrade = !empty($options['allow-downgrade']);
+
     $result = $factory->engine()->apply($config, $plan, $allowDowngrade);
     fwrite(STDOUT, json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function resolvePlan(UpdateServiceFactory $factory, string $planId): array
+{
+    $journal = $factory->state()->read();
+    $plan = is_array($journal['plan'] ?? null) ? $journal['plan'] : null;
+    if (is_array($plan) && ($plan['id'] ?? null) === $planId) {
+        return $plan;
+    }
+    $web = (new WebStatusStore($factory->paths()->webStatusPath()))->read();
+    $webPlan = is_array($web['plan'] ?? null) ? $web['plan'] : null;
+    if (is_array($webPlan) && ($webPlan['id'] ?? null) === $planId) {
+        return $webPlan;
+    }
+    // Reconstruct from inbox artifacts.
+    $dir = $factory->paths()->planInboxDir($planId);
+    $package = $dir . '/package.zip';
+    $manifest = $dir . '/manifest.json';
+    $signature = $dir . '/manifest.json.sig';
+    if (!is_file($package) || !is_file($manifest) || !is_file($signature)) {
+        throw new RuntimeException('Prepared plan not found in inbox or journal for id ' . $planId);
+    }
+    $raw = file_get_contents($manifest);
+    $data = is_string($raw) ? json_decode($raw, true) : null;
+    $version = is_array($data) ? (string) ($data['version'] ?? '') : '';
+    return [
+        'id' => $planId,
+        'version' => $version,
+        'channel' => is_array($data) ? (string) ($data['channel'] ?? 'stable') : 'stable',
+        'source' => 'inbox',
+        'inbox_package' => $package,
+        'inbox_manifest' => $manifest,
+        'inbox_signature' => $signature,
+        'package' => $package,
+        'manifest' => $manifest,
+        'signature' => $signature,
+        'package_sha256' => is_array($data) ? (string) ($data['package_sha256'] ?? '') : '',
+        'schema_version' => is_array($data) ? (int) ($data['schema_version'] ?? 0) : 0,
+        'created_at' => gmdate('c'),
+        'status' => 'prepared',
+    ];
 }
 
 /**
@@ -230,9 +299,47 @@ function cmdApply(UpdateServiceFactory $factory, array $config, array $options):
  */
 function cmdRollback(UpdateServiceFactory $factory, array $config, array $options): void
 {
-    $pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
+    if (empty($options['confirm'])) {
+        throw new RuntimeException('Rollback requires --confirm (may discard later database changes).');
+    }
+    $pdo = null;
+    try {
+        $pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
+    } catch (Throwable) {
+        $pdo = null;
+    }
     $factory = new UpdateServiceFactory($factory->paths()->root(), $config, $pdo);
     $force = !empty($options['force']);
-    $result = $factory->rollback()->rollback($config, warnSubsequentChanges: !$force);
+    $result = $factory->rollback()->rollback(
+        $config,
+        warnSubsequentChanges: !$force,
+        confirmDestructive: true
+    );
     fwrite(STDOUT, json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+}
+
+/**
+ * @param array<string, mixed> $config
+ */
+function cmdRecover(UpdateServiceFactory $factory, array $config): void
+{
+    $pdo = null;
+    try {
+        $pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
+    } catch (Throwable) {
+        $pdo = null;
+    }
+    $factory = new UpdateServiceFactory($factory->paths()->root(), $config, $pdo);
+    $lock = new UpdateLock($factory->paths()->lockPath());
+    $lock->acquire();
+    try {
+        $recovered = $factory->engine()->recoverIfNeeded($config, $lock);
+        if ($recovered === null) {
+            fwrite(STDOUT, "No interrupted update to recover.\n");
+            return;
+        }
+        fwrite(STDOUT, json_encode($recovered, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+    } finally {
+        $lock->release();
+    }
 }

@@ -12,6 +12,7 @@ use SecDesk\Authorization\Role;
 use SecDesk\Update\ConfigurationMigrator;
 use SecDesk\Update\OfflinePackageProvider;
 use SecDesk\Update\PackageVerifier;
+use SecDesk\Update\PathGuard;
 use SecDesk\Update\ReleaseChannel;
 use SecDesk\Update\ReleaseInfo;
 use SecDesk\Update\ReleaseManifest;
@@ -38,6 +39,7 @@ final class UpdateCoreTest extends TestCase
             'testPermissionAdminOnlyForUpdates',
             'testConfigurationMigrationPreservesSettings',
             'testConcurrentLockRejected',
+            'testPlanIdValidation',
             ], true)
         ) {
             $this->markTestSkipped('ext-sodium is required for signed updater tests.');
@@ -51,13 +53,50 @@ final class UpdateCoreTest extends TestCase
 
     private function prepareHarnessFilesystem(): void
     {
-        foreach (['vendor', 'docs', 'public'] as $dir) {
+        foreach (['vendor', 'docs', 'public', 'var/secdesk-update'] as $dir) {
             $path = $this->harness->root() . '/' . $dir;
             if (!is_dir($path)) {
                 mkdir($path, 0770, true);
             }
         }
-        file_put_contents($this->harness->root() . '/vendor/autoload.php', "<?php\n");
+        $autoload = $this->harness->root() . '/vendor/autoload.php';
+        if (!is_file($autoload)) {
+            file_put_contents($autoload, "<?php\n");
+        }
+    }
+
+    /**
+     * @return array{config:array<string,mixed>,pdo:\PDO,bundle:array<string,string>}
+     */
+    private function installWithBundle(string $version = '0.1.0-alpha.3', ?array $files = null): array
+    {
+        $this->prepareHarnessFilesystem();
+        $installed = $this->harness->installSqlite('UpAdmin', 'UpAdminPassword1!');
+        $config = $installed['config'];
+        $config['app']['version'] = '0.1.0-alpha.2';
+        $out = $this->harness->root() . '/storage/updates/test-bundle';
+        $bundle = UpdateBundleFactory::build(
+            dirname(__DIR__),
+            $out,
+            $version,
+            ReleaseChannel::ALPHA,
+            5,
+            $files
+        );
+        $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
+        UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
+        $config['update'] = [
+            'channel' => 'alpha',
+            'online_enabled' => false,
+            'public_key_path' => $pub,
+            'privileged_root' => $this->harness->root() . '/var/secdesk-update',
+            'drain_seconds' => 1,
+        ];
+        file_put_contents(
+            $this->harness->root() . '/config/config.php',
+            '<?php return ' . var_export($config, true) . ';'
+        );
+        return ['config' => $config, 'pdo' => $installed['pdo'], 'bundle' => $bundle];
     }
 
     #[Group('sqlite')]
@@ -80,35 +119,31 @@ final class UpdateCoreTest extends TestCase
     }
 
     #[Group('sqlite')]
+    public function testPlanIdValidation(): void
+    {
+        $this->assertSame('upd-0.1.0-alpha.3-abcd', PathGuard::assertPlanId('upd-0.1.0-alpha.3-abcd'));
+        $this->expectException(\RuntimeException::class);
+        PathGuard::assertPlanId('../etc/passwd');
+    }
+
+    #[Group('sqlite')]
     public function testOfflineUpdatePrepareAndVerify(): void
     {
-        $this->prepareHarnessFilesystem();
-        $installed = $this->harness->installSqlite('UpAdmin', 'UpAdminPassword1!');
-        $config = $installed['config'];
-        $config['app']['version'] = '0.1.0-alpha.2';
-        $config['update'] = [
-            'channel' => 'alpha',
-            'online_enabled' => false,
-            'public_key_path' => $this->harness->root() . '/config/keys/secdesk-release.pub',
-        ];
-        file_put_contents(
-            $this->harness->root() . '/config/config.php',
-            '<?php return ' . var_export($config, true) . ';'
+        $ctx = $this->installWithBundle();
+        $import = new OfflinePackageProvider($this->harness->root() . '/storage/updates/inbox/import');
+        $import->importUploadedFiles(
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
+            '0.1.0-alpha.3'
         );
-
-        $out = $this->harness->root() . '/storage/updates/test-bundle';
-        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
-        UpdateBundleFactory::writePublicKey($config['update']['public_key_path'], $bundle['public']);
-
-        $import = new OfflinePackageProvider($this->harness->root() . '/storage/updates/import');
-        $import->importUploadedFiles($bundle['zip'], $bundle['manifest'], $bundle['signature'], '0.1.0-alpha.3');
         $releases = $import->listReleases('alpha');
         $this->assertNotSame([], $releases);
 
-        $factory = new UpdateServiceFactory($this->harness->root(), $config, $installed['pdo']);
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
         $fetched = $import->fetchBundle($releases[0], $factory->paths()->stagingRoot() . '/fetch');
         $plan = $factory->planner()->prepareFromBundle(
-            $config,
+            $ctx['config'],
             $fetched['package'],
             $fetched['manifest'],
             $fetched['signature'],
@@ -116,29 +151,14 @@ final class UpdateCoreTest extends TestCase
         );
         $this->assertSame('prepared', $plan['status']);
         $this->assertSame('0.1.0-alpha.3', $plan['version']);
+        $this->assertStringContainsString('/storage/updates/inbox/plans/', $plan['inbox_package']);
     }
 
     #[Group('sqlite')]
     public function testMockOnlineProviderUsesSamePipeline(): void
     {
-        $this->prepareHarnessFilesystem();
-        $installed = $this->harness->installSqlite('OnAdmin', 'OnAdminPassword1!');
-        $config = $installed['config'];
-        $config['app']['version'] = '0.1.0-alpha.2';
-        $out = $this->harness->root() . '/storage/updates/online-bundle';
-        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
-        $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
-        UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
-        $config['update'] = [
-            'channel' => 'alpha',
-            'online_enabled' => true,
-            'public_key_path' => $pub,
-        ];
-        file_put_contents(
-            $this->harness->root() . '/config/config.php',
-            '<?php return ' . var_export($config, true) . ';'
-        );
-
+        $ctx = $this->installWithBundle();
+        $bundle = $ctx['bundle'];
         $provider = new class ($bundle) implements ReleaseProvider {
             /** @param array<string, string> $bundle */
             public function __construct(private array $bundle)
@@ -184,10 +204,10 @@ final class UpdateCoreTest extends TestCase
         };
 
         $release = $provider->listReleases('alpha')[0];
-        $factory = new UpdateServiceFactory($this->harness->root(), $config, $installed['pdo']);
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
         $fetched = $provider->fetchBundle($release, $factory->paths()->stagingRoot() . '/mock');
         $plan = $factory->planner()->prepareFromBundle(
-            $config,
+            $ctx['config'],
             $fetched['package'],
             $fetched['manifest'],
             $fetched['signature'],
@@ -199,22 +219,16 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testSignatureFailureRejected(): void
     {
-        $installed = $this->harness->installSqlite('SigAdmin', 'SigAdminPassword1!');
-        $config = $installed['config'];
-        $config['app']['version'] = '0.1.0-alpha.2';
-        $out = $this->harness->root() . '/storage/updates/bad-sig';
-        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
-        // Wrong public key
+        $ctx = $this->installWithBundle();
         $other = \sodium_crypto_sign_keypair();
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, \sodium_crypto_sign_publickey($other));
-        $config['update'] = ['channel' => 'alpha', 'public_key_path' => $pub];
         $verifier = PackageVerifier::loadPublicKeyFromFile($pub);
         $this->expectException(\RuntimeException::class);
         $verifier->verifyBundle(
-            $bundle['zip'],
-            $bundle['manifest'],
-            $bundle['signature'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
             '0.1.0-alpha.2',
             'alpha'
         );
@@ -223,19 +237,14 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testChecksumMismatchRejected(): void
     {
-        $installed = $this->harness->installSqlite('HashAdmin', 'HashAdminPassword1!');
-        $out = $this->harness->root() . '/storage/updates/bad-hash';
-        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
-        $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
-        UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
-        // Tamper package after signing
-        file_put_contents($bundle['zip'], file_get_contents($bundle['zip']) . 'X');
-        $verifier = PackageVerifier::loadPublicKeyFromFile($pub);
+        $ctx = $this->installWithBundle();
+        file_put_contents($ctx['bundle']['zip'], file_get_contents($ctx['bundle']['zip']) . 'X');
+        $verifier = PackageVerifier::loadPublicKeyFromFile($ctx['config']['update']['public_key_path']);
         $this->expectException(\RuntimeException::class);
         $verifier->verifyBundle(
-            $bundle['zip'],
-            $bundle['manifest'],
-            $bundle['signature'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
             '0.1.0-alpha.2',
             'alpha'
         );
@@ -260,8 +269,8 @@ final class UpdateCoreTest extends TestCase
             'alpha',
             hash_file('sha256', $zipPath) ?: '',
             5,
-            [],
-            [],
+            ['evil.php' => hash('sha256', '<?php')],
+            ['min_php' => '8.4.0'],
             1,
             gmdate('c')
         );
@@ -299,7 +308,6 @@ final class UpdateCoreTest extends TestCase
     public function testDowngradeRejected(): void
     {
         $out = $this->harness->root() . '/storage/updates/down';
-        // Build older-looking version against current tree still works as artifact
         $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.1');
         $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
         UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
@@ -317,7 +325,9 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testConcurrentLockRejected(): void
     {
-        $paths = new UpdatePaths($this->harness->root());
+        $paths = new UpdatePaths($this->harness->root(), [
+            'update' => ['privileged_root' => $this->harness->root() . '/var/secdesk-update'],
+        ]);
         $paths->ensureDirectories();
         $lockA = new \SecDesk\Update\UpdateLock($paths->lockPath());
         $lockA->acquire();
@@ -338,10 +348,10 @@ final class UpdateCoreTest extends TestCase
         $config['update'] = [
             'channel' => 'alpha',
             'public_key_path' => $this->harness->root() . '/config/keys/missing.pub',
+            'privileged_root' => $this->harness->root() . '/var/secdesk-update',
         ];
-        $paths = new UpdatePaths($this->harness->root());
+        $paths = new UpdatePaths($this->harness->root(), $config);
         $paths->ensureDirectories();
-        // Verifier construction requires key — planner preflight checks readability first
         $errors = (new UpdatePlanner(
             $paths,
             new PackageVerifier(str_repeat("\0", \SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES))
@@ -350,34 +360,140 @@ final class UpdateCoreTest extends TestCase
     }
 
     #[Group('sqlite')]
+    public function testApplyRejectsTamperedInboxPackageBeforeInstall(): void
+    {
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $plan = $factory->planner()->prepareFromBundle(
+            $ctx['config'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
+            'offline'
+        );
+        file_put_contents($plan['inbox_package'], 'tampered');
+        $this->expectException(\RuntimeException::class);
+        $factory->engine()->apply($ctx['config'], $plan);
+    }
+
+    #[Group('sqlite')]
     public function testApplyRollbackOnHealthFailure(): void
     {
-        $this->prepareHarnessFilesystem();
-        $installed = $this->harness->installSqlite('RlAdmin', 'RlAdminPassword12!');
-        $config = $installed['config'];
-        $config['app']['version'] = '0.1.0-alpha.2';
-        $out = $this->harness->root() . '/storage/updates/rb';
-        $bundle = UpdateBundleFactory::build(dirname(__DIR__), $out, '0.1.0-alpha.3');
-        $pub = $this->harness->root() . '/config/keys/secdesk-release.pub';
-        UpdateBundleFactory::writePublicKey($pub, $bundle['public']);
-        $config['update'] = ['channel' => 'alpha', 'public_key_path' => $pub];
-        file_put_contents(
-            $this->harness->root() . '/config/config.php',
-            '<?php return ' . var_export($config, true) . ';'
+        $ctx = $this->installWithBundle(
+            '0.1.0-alpha.3',
+            UpdateBundleFactory::healthFailureFiles('0.1.0-alpha.3')
         );
+        // Seed a user marker that must survive rollback.
+        $marker = $this->harness->root() . '/storage/uploads/preserve-me.txt';
+        file_put_contents($marker, 'keep');
+        $originalApp = file_get_contents($this->harness->root() . '/app/Application.php');
+        $this->assertIsString($originalApp);
 
-        $factory = new UpdateServiceFactory($this->harness->root(), $config, $installed['pdo']);
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
         $plan = $factory->planner()->prepareFromBundle(
-            $config,
-            $bundle['zip'],
-            $bundle['manifest'],
-            $bundle['signature'],
+            $ctx['config'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
             'offline'
         );
 
-        // Break staged package after prepare to force apply re-verify failure → no partial install
-        file_put_contents($plan['package'], 'tampered');
+        try {
+            $factory->engine()->apply($ctx['config'], $plan);
+            $this->fail('Expected apply to fail and roll back.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('rolled back', $e->getMessage());
+        }
+
+        $restored = file_get_contents($this->harness->root() . '/app/Application.php');
+        $this->assertSame($originalApp, $restored);
+        $this->assertFileExists($marker);
+        $this->assertSame('keep', file_get_contents($marker));
+        /** @var array<string,mixed> $config */
+        $config = require $this->harness->root() . '/config/config.php';
+        $this->assertSame('0.1.0-alpha.2', $config['app']['version']);
+        $journal = $factory->state()->read();
+        $this->assertSame('rolled_back', $journal['phase'] ?? null);
+        $this->assertNotEmpty($journal['recovery_id'] ?? null);
+    }
+
+    #[Group('sqlite')]
+    public function testSuccessfulOfflineApplyPreservesRecoveryId(): void
+    {
+        $ctx = $this->installWithBundle(
+            '0.1.0-alpha.3',
+            UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
+        );
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $plan = $factory->planner()->prepareFromBundle(
+            $ctx['config'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
+            'offline'
+        );
+        $result = $factory->engine()->apply($ctx['config'], $plan);
+        $this->assertSame('succeeded', $result['status']);
+        $this->assertNotEmpty($result['recovery_id']);
+        $journal = $factory->state()->read();
+        $this->assertSame('succeeded', $journal['phase']);
+        $this->assertSame($result['recovery_id'], $journal['recovery_id']);
+        $this->assertFileExists($this->harness->root() . '/docs/UPDATE_MARKER.txt');
+        /** @var array<string,mixed> $config */
+        $config = require $this->harness->root() . '/config/config.php';
+        $this->assertSame('0.1.0-alpha.3', $config['app']['version']);
+    }
+
+    #[Group('sqlite')]
+    public function testStatusIsReadOnly(): void
+    {
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $before = $factory->state()->read();
+        // Simulate interrupted phase without calling recover via status.
+        $factory->state()->write([
+            'phase' => 'applying',
+            'recovery_id' => 'rp-test',
+        ]);
+        $cmd = [
+            PHP_BINARY,
+            $this->harness->root() . '/bin/update.php',
+            'status',
+        ];
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = proc_open($cmd, $descriptors, $pipes, $this->harness->root());
+        $this->assertIsResource($proc);
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]) ?: '';
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        $this->assertSame(0, $code);
+        $payload = json_decode($stdout, true);
+        $this->assertIsArray($payload);
+        $this->assertTrue($payload['read_only'] ?? false);
+        $after = $factory->state()->read();
+        $this->assertSame('applying', $after['phase'] ?? null);
+        unset($before);
+    }
+
+    #[Group('sqlite')]
+    public function testManualRollbackRequiresConfirm(): void
+    {
+        $ctx = $this->installWithBundle(
+            '0.1.0-alpha.3',
+            UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
+        );
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $plan = $factory->planner()->prepareFromBundle(
+            $ctx['config'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
+            'offline'
+        );
+        $factory->engine()->apply($ctx['config'], $plan);
         $this->expectException(\RuntimeException::class);
-        $factory->engine()->apply($config, $plan);
+        $factory->rollback()->rollback($ctx['config'], warnSubsequentChanges: true, confirmDestructive: false);
     }
 }

@@ -25,7 +25,7 @@ final class UpdateServiceFactory
 
     public function paths(): UpdatePaths
     {
-        $paths = new UpdatePaths($this->projectRoot);
+        $paths = new UpdatePaths($this->projectRoot, $this->config);
         $paths->ensureDirectories();
         return $paths;
     }
@@ -37,12 +37,17 @@ final class UpdateServiceFactory
 
     public function maintenance(): MaintenanceService
     {
-        return new MaintenanceService($this->paths()->maintenancePath());
+        $paths = $this->paths();
+        return new MaintenanceService(
+            $paths->privilegedMaintenancePath(),
+            $paths->webMaintenancePath(),
+        );
     }
 
     public function state(): UpdateStateStore
     {
-        return new UpdateStateStore($this->paths()->statePath());
+        $paths = $this->paths();
+        return new UpdateStateStore($paths->journalPath(), $paths->webStatusPath());
     }
 
     public function planner(): UpdatePlanner
@@ -61,7 +66,7 @@ final class UpdateServiceFactory
         return new UpdateEngine(
             $paths,
             $this->verifier(),
-            new BackupService($paths->root(), $paths->backupRoot()),
+            new BackupService($paths->root(), $paths->backupRoot(), $paths->privilegedRoot()),
             $this->maintenance(),
             new ConfigurationMigrator($paths->root()),
             new HealthCheckService($paths->root()),
@@ -111,7 +116,6 @@ final class UpdateServiceFactory
         if (is_string($fromEnv) && $fromEnv !== '') {
             return $fromEnv;
         }
-        // Optional file path — never a value embedded for packaging defaults.
         $file = $update['github_token_file'] ?? null;
         if (is_string($file) && $file !== '' && is_readable($file) && !is_link($file)) {
             $raw = file_get_contents($file);

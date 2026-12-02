@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace SecDesk\Update;
 
-use RuntimeException;
-
 /**
- * Persistent updater state for interrupted recovery.
+ * Compatibility wrapper: privileged RecoveryJournal is authoritative.
+ * Web-only callers should prefer reading the status mirror via readWebMirror().
  */
 final class UpdateStateStore
 {
+    private readonly RecoveryJournal $journal;
+
     public function __construct(
-        private readonly string $path,
+        private readonly string $journalPath,
+        private readonly ?string $webStatusPath = null,
     ) {
+        $this->journal = new RecoveryJournal($this->journalPath, $this->webStatusPath);
     }
 
     /**
@@ -21,15 +24,7 @@ final class UpdateStateStore
      */
     public function read(): array
     {
-        if (!is_file($this->path)) {
-            return [];
-        }
-        $raw = file_get_contents($this->path);
-        if (!is_string($raw) || $raw === '') {
-            return [];
-        }
-        $data = json_decode($raw, true);
-        return is_array($data) ? $data : [];
+        return $this->journal->read();
     }
 
     /**
@@ -37,26 +32,34 @@ final class UpdateStateStore
      */
     public function write(array $state): void
     {
-        $dir = dirname($this->path);
-        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
-            throw new RuntimeException('Unable to create update state directory.');
-        }
-        $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-        if (!is_string($json)) {
-            throw new RuntimeException('Unable to encode update state.');
-        }
-        $tmp = $this->path . '.tmp';
-        if (file_put_contents($tmp, $json) === false || !rename($tmp, $this->path)) {
-            @unlink($tmp);
-            throw new RuntimeException('Unable to persist update state.');
-        }
-        chmod($this->path, 0640);
+        $this->journal->write($state);
     }
 
     public function clear(): void
     {
-        if (is_file($this->path)) {
-            @unlink($this->path);
+        if (is_file($this->journalPath) && !is_link($this->journalPath)) {
+            @unlink($this->journalPath);
         }
+    }
+
+    public function journal(): RecoveryJournal
+    {
+        return $this->journal;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function readWebMirror(): array
+    {
+        if ($this->webStatusPath === null || !is_file($this->webStatusPath)) {
+            return [];
+        }
+        $raw = file_get_contents($this->webStatusPath);
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $data = json_decode($raw, true);
+        return is_array($data) ? $data : [];
     }
 }
