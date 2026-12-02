@@ -49,6 +49,17 @@ final class UpdateCoreTest extends TestCase
         $this->harness->cleanup();
     }
 
+    private function prepareHarnessFilesystem(): void
+    {
+        foreach (['vendor', 'docs', 'public'] as $dir) {
+            $path = $this->harness->root() . '/' . $dir;
+            if (!is_dir($path)) {
+                mkdir($path, 0770, true);
+            }
+        }
+        file_put_contents($this->harness->root() . '/vendor/autoload.php', "<?php\n");
+    }
+
     #[Group('sqlite')]
     public function testVersionComparatorOrdering(): void
     {
@@ -71,6 +82,7 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testOfflineUpdatePrepareAndVerify(): void
     {
+        $this->prepareHarnessFilesystem();
         $installed = $this->harness->installSqlite('UpAdmin', 'UpAdminPassword1!');
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
@@ -109,6 +121,7 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testMockOnlineProviderUsesSamePipeline(): void
     {
+        $this->prepareHarnessFilesystem();
         $installed = $this->harness->installSqlite('OnAdmin', 'OnAdminPassword1!');
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
@@ -339,6 +352,7 @@ final class UpdateCoreTest extends TestCase
     #[Group('sqlite')]
     public function testApplyRollbackOnHealthFailure(): void
     {
+        $this->prepareHarnessFilesystem();
         $installed = $this->harness->installSqlite('RlAdmin', 'RlAdminPassword12!');
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
