@@ -1,0 +1,16 @@
+/vendor/
+/storage/
+/config/config.php
+/.env
+/.env.*
+!/.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.nessus
+*.zip
+*.log
+*.csv
+!tests/fixtures/**/*.csv
+/.phpunit.cache/

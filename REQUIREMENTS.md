@@ -1,0 +1,13 @@
+# Functional requirements
+- Installer checks PHP extensions and permissions, supports SQLite/MariaDB, creates admin and schema, locks after setup.
+- Auth roles: Admin manages users, integrations, risks, backups and DB migration; Technician imports scans, updates work, comments; Viewer reads and exports permitted reports. Server-side enforcement. LDAP/AD later.
+- Networks: editable VLAN name/ID, optional confirmed CIDR, description/location/notes. Auto-create unknown labels on import, never infer masks as facts.
+- Assets: internal ID, external source identities, multiple addresses, hostname, OS, groups/tags, criticality (Critical/High/Normal/Low/Unclassified), manual creation, ambiguous matches reviewed.
+- Import: multiple CSVs, preview, metadata/date override, hash duplicate protection, transactional import per scan, errors and row counts. Original reports optional attachments. Scans grouped into campaigns.
+- Views: latest per scope or historical date/campaign, filter VLAN/asset/IP/hostname/plugin/CVE/port/source/severity/workflow/assignee; Info opt-in. Distinguish observations, findings and unique affected hosts in counts.
+- Findings: original severity, scoring version, evidence, description, solution, links, first/last seen, detection state, workflow, history, bulk operations. Workflow: Open, In progress, Pending verification, Resolved, Accepted risk, False positive, Not verified. Reopened tracked on recurrence; accepted risk requires reason, owner, review date and mitigations.
+- Tasks: multiple findings/assets, owner, deadline, per-asset progress, comments; completion requests verification, not automatic closure.
+- Comparison: new/persistent/not detected/reopened/not verified, comparable scan coverage and history. No resolution from silence.
+- Inventory: packages, versions, services, ports, OS and source freshness. Wazuh optional, not needed for Nessus use.
+- Reports: filtered CSV, printable HTML, later PDF; trends, new/resolved/accepted/overdue. Notifications later via SMTP/Teams/webhook/in-app.
+- Administration: audit history, portable backup/restore and DB switch, integration settings; safe upgrade migrations and rollback plan.

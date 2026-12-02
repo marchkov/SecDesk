@@ -1,0 +1,5 @@
+---
+description: SecDesk shared project rules
+alwaysApply: true
+---
+Read AGENTS.md and follow its linked project documents before every task. Use STATUS.md and ROADMAP.md to determine verified progress. Do not expand scope, expose production data, or publish releases without owner approval. Keep documentation and tests in sync with changes.
