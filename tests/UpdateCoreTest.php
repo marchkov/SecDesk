@@ -110,6 +110,47 @@ final class UpdateCoreTest extends TestCase
         return ['config' => $config, 'pdo' => $installed['pdo'], 'bundle' => $bundle];
     }
 
+    private function provisionForTests(UpdateServiceFactory $factory): void
+    {
+        $factory->provisionPrivilegedWorkspace();
+        $this->exposePrivilegedToolsForRuntimeHealth($factory);
+    }
+
+    /**
+     * Unit tests use runtime_user=nobody. Mark privileged dirs setgid+group=nobody so mid-apply
+     * provision() reinstalls tools still group-executable by the health-check identity.
+     */
+    private function exposePrivilegedToolsForRuntimeHealth(UpdateServiceFactory $factory): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_getpwnam')) {
+            return;
+        }
+        $pw = posix_getpwnam('nobody');
+        if (!is_array($pw)) {
+            return;
+        }
+        $gid = (int) $pw['gid'];
+        $root = $factory->paths()->privilegedRoot();
+        $tools = $factory->paths()->toolsRoot();
+        foreach ([$root, $tools] as $dir) {
+            if (is_dir($dir)) {
+                @chgrp($dir, $gid);
+                @chmod($dir, 02750);
+            }
+        }
+        foreach ([$tools . '/health-check.php', $tools . '/recovery-engine.php'] as $tool) {
+            if (is_file($tool)) {
+                @chgrp($tool, $gid);
+                @chmod($tool, 0750);
+            }
+        }
+        $lock = $factory->paths()->writersLockPath();
+        if (is_file($lock)) {
+            @chgrp($lock, $gid);
+            @chmod($lock, 0640);
+        }
+    }
+
     /**
      * Backup/apply refuse symlink vendor trees; use a real directory with autoload only
      * (full vendor copies are unnecessary for these synthetic packages).
@@ -176,7 +217,7 @@ final class UpdateCoreTest extends TestCase
         $this->assertNotSame([], $releases);
 
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $fetched = $import->fetchBundle($releases[0], $factory->paths()->stagingRoot() . '/fetch');
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
@@ -241,7 +282,7 @@ final class UpdateCoreTest extends TestCase
 
         $release = $provider->listReleases('alpha')[0];
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $fetched = $provider->fetchBundle($release, $factory->paths()->stagingRoot() . '/mock');
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
@@ -401,7 +442,7 @@ final class UpdateCoreTest extends TestCase
     {
         $ctx = $this->installWithBundle();
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -428,7 +469,7 @@ final class UpdateCoreTest extends TestCase
         $this->assertIsString($originalApp);
 
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -464,7 +505,7 @@ final class UpdateCoreTest extends TestCase
             UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
         );
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -525,7 +566,7 @@ final class UpdateCoreTest extends TestCase
             UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
         );
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -549,7 +590,7 @@ final class UpdateCoreTest extends TestCase
     {
         $ctx = $this->installWithBundle();
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
-        $factory->provisionPrivilegedWorkspace();
+        $this->provisionForTests($factory);
         $paths = $factory->paths();
         $lock = $paths->writersLockPath();
         $tool = $paths->toolsRoot() . '/recovery-engine.php';

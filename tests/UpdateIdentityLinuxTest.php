@@ -127,7 +127,9 @@ final class UpdateIdentityLinuxTest extends TestCase
         $this->assertNotSame('', $planId);
 
         // Hold exclusive drain as deploy (runner cannot open 0640 deploy:runtime lock in-process).
-        $holder = $this->startExclusiveLockHolder($deploy, $priv . '/writers.lock');
+        $stopFile = sys_get_temp_dir() . '/secdesk-writer-stop-' . bin2hex(random_bytes(4));
+        @unlink($stopFile);
+        $holder = $this->startExclusiveLockHolder($deploy, $priv . '/writers.lock', $stopFile);
         try {
             $sharedBlocked = $this->runAs(
                 $runtime,
@@ -143,7 +145,7 @@ final class UpdateIdentityLinuxTest extends TestCase
             $httpBlocked = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
             $this->assertSame(1, $httpBlocked['code'], $httpBlocked['output']);
         } finally {
-            $this->stopProcess($holder);
+            $this->stopLockHolder($holder, $stopFile);
         }
 
         $apply = $this->runAs(
@@ -171,14 +173,15 @@ final class UpdateIdentityLinuxTest extends TestCase
     /**
      * @return array{proc:resource,pipes:array<int,resource>}
      */
-    private function startExclusiveLockHolder(string $user, string $lockPath): array
+    private function startExclusiveLockHolder(string $user, string $lockPath, string $stopFile): array
     {
         $php = 'php -r ' . escapeshellarg(
             '$h=fopen(' . var_export($lockPath, true) . ',"r+");'
             . 'if($h===false){fwrite(STDERR,"open failed"); exit(2);}'
             . 'if(!flock($h, LOCK_EX)){fwrite(STDERR,"flock failed"); exit(3);}'
             . 'fwrite(STDOUT,"held\n"); fflush(STDOUT);'
-            . 'sleep(120);'
+            . '$stop=' . var_export($stopFile, true) . ';'
+            . 'for($i=0;$i<120;$i++){if(is_file($stop)){exit(0);} usleep(200000);}'
         );
         $cmd = 'sudo -n -u ' . escapeshellarg($user) . ' -- ' . $php;
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
@@ -194,8 +197,17 @@ final class UpdateIdentityLinuxTest extends TestCase
     /**
      * @param array{proc:resource,pipes:array<int,resource>} $holder
      */
-    private function stopProcess(array $holder): void
+    private function stopLockHolder(array $holder, string $stopFile): void
     {
+        file_put_contents($stopFile, "1\n");
+        $deadline = time() + 5;
+        do {
+            $status = proc_get_status($holder['proc']);
+            if (empty($status['running'])) {
+                break;
+            }
+            usleep(100000);
+        } while (time() <= $deadline);
         foreach ($holder['pipes'] as $pipe) {
             if (is_resource($pipe)) {
                 fclose($pipe);
@@ -203,13 +215,10 @@ final class UpdateIdentityLinuxTest extends TestCase
         }
         $status = proc_get_status($holder['proc']);
         if (!empty($status['running'])) {
-            $pid = (int) $status['pid'];
-            // Kill the sudo child process tree.
-            exec('sudo -n kill -TERM -' . $pid . ' 2>/dev/null');
-            exec('sudo -n kill -TERM ' . $pid . ' 2>/dev/null');
+            proc_terminate($holder['proc'], 9);
         }
-        proc_terminate($holder['proc']);
         proc_close($holder['proc']);
+        @unlink($stopFile);
     }
 
     private function httpProbeCommand(string $root): string
