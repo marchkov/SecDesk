@@ -70,12 +70,17 @@ jobs:
           sudo usermod -aG secdesk-www runner || true
           echo 'runner ALL=(secdesk-deploy,secdesk-www,nobody,root) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
           sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
-          # Narrow health-check runner (preferred over unrestricted deploy sudo php).
+          # Narrow health-check runner (supports verify + --ready argv shapes).
           printf '%s\n' \
             '#!/bin/bash' \
             'set -euo pipefail' \
-            'PHP=${1:?}; SCRIPT=${2:?}; ROOT=${3:?}; VER=${4:?}; SCHEMA=${5:?}; RUNTIME=${6:?}' \
+            'PHP=${1:?}; SCRIPT=${2:?}' \
             'case "$SCRIPT" in */tools/health-check.php) ;; *) echo "refuse $SCRIPT" >&2; exit 1 ;; esac' \
+            'if [[ "${3:-}" == "--ready" ]]; then' \
+            '  ROOT=${4:?}; RUNTIME=${5:?}' \
+            '  exec sudo -n -u "$RUNTIME" -- "$PHP" "$SCRIPT" --ready "$ROOT" "$RUNTIME"' \
+            'fi' \
+            'ROOT=${3:?}; VER=${4:?}; SCHEMA=${5:?}; RUNTIME=${6:?}' \
             'exec sudo -n -u "$RUNTIME" -- "$PHP" "$SCRIPT" "$ROOT" "$VER" "$SCHEMA" "$RUNTIME"' \
             | sudo tee /usr/local/libexec/secdesk-health-runner >/dev/null
           sudo chmod 0755 /usr/local/libexec/secdesk-health-runner

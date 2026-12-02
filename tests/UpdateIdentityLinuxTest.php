@@ -21,7 +21,7 @@ use SecDesk\Update\OfflinePackageProvider;
  * - Cross-identity health check: SECDESK_HEALTH_CHECK_ALLOW_SUDO=1 + SECDESK_HEALTH_CHECK_PHP
  *   (narrow sudoers for health-check.php only) or a non-setuid SECDESK_HEALTH_CHECK_RUNNER
  *
- * AlmaLinux UAT: exclude @group identity; use scoped sudoers from
+ * AlmaLinux UAT: exclude the identity group; use scoped sudoers from
  * resources/update/secdesk-health-sudoers.almalinux.example (no generic setuid).
  */
 final class UpdateIdentityLinuxTest extends TestCase
@@ -32,7 +32,7 @@ final class UpdateIdentityLinuxTest extends TestCase
     {
         putenv('SECDESK_ALLOW_INSECURE_INSTALL=1');
         if (PHP_OS_FAMILY === 'Windows' || !extension_loaded('sodium') || !function_exists('posix_getpwnam')) {
-            $this->markTestSkipped('Linux + sodium + posix required for @group identity.');
+            $this->markTestSkipped('Linux + sodium + posix required for identity group tests.');
         }
         $deploy = getenv('SECDESK_TEST_DEPLOY_USER') ?: 'secdesk-deploy';
         $runtime = getenv('SECDESK_TEST_RUNTIME_USER') ?: 'secdesk-www';
