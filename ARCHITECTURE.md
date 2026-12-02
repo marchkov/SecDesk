@@ -1,8 +1,13 @@
 # Architecture
-Lightweight MVC: public/index.php and local assets; app/Controllers, Views, Services, Repositories, Database, Integrations; config/; database/{sqlite,mariadb}/migrations; storage/ (private DB, uploads, backups, logs); bin/ CLI; tests/.
-Use PSR-4 autoloading (Composer allowed for minimal dependencies and development tools), PDO and driver-specific dialect/migration classes. Keep SQL out of views and business rules out of controllers. Central authentication, authorization, CSRF, validation, escaping and audit services.
-Phase 0 establishes the directory layout, Composer autoload (`SecDesk\` → `app/`), config template, dual migration folders and `Database\ConnectionFactory` only. Installer, auth and source adapters arrive in later milestones. SQLite connections set `foreign_keys=ON`, `journal_mode=WAL`, `busy_timeout=5000` and `synchronous=FULL`. PDO is mandatory; `pdo_sqlite` / `pdo_mysql` are required only for the selected engine.
-Source adapters ingest immutable evidence into a normalized model. Nessus CSV is first, Wazuh API later. Retain source provenance and timestamps. Separate asset identity, source-specific finding, observation, correlated issue and remediation work. Do not merge automatically solely on IP or CVE. A plugin may contain multiple CVEs.
-Scans represent individual scopes; campaigns group scans. Distinguish detection state from workflow status. Missing/offline host or incomplete/changed scan never automatically resolves findings. Correlate only with sufficient evidence; preserve independent source states.
-UI: Dashboard, VLANs, Hosts, Vulnerabilities, Scans, Import, Tasks, Inventory, Reports, Administration/Integrations. Server-side pagination/filtering; clickable metrics; CZ/EN translation keys; local assets; dark/light. Tasks and inventory can be introduced incrementally.
-Background sync through PHP CLI and cron, with locking, bounded retries, pagination, run history, stale-data indicators. No permanent worker required. Wazuh stays read-only initially.
+Lightweight MVC: `public/index.php` front controller; `app/Controllers`, `Views`, `Services`, `Repositories`, `Database`, `Auth`, `Authorization`, `Http`, `Integrations`; `config/`; `database/{sqlite,mariadb}/migrations`; `storage/` (private DB, uploads, backups, logs, install state); `bin/` CLI; `lang/`; `tests/`.
+PSR-4 autoload (`SecDesk\` → `app/`), PDO + dialect/migration classes. SQL stays in repositories/migrations; controllers stay thin. Central auth, authorization (`Gate`), CSRF, validation, escaping and audit services.
+## Database
+`ConnectionFactory` builds SQLite/MariaDB PDO connections. SQLite: `foreign_keys=ON`, `journal_mode=WAL`, `busy_timeout=5000`, `synchronous=FULL`. MariaDB: strict DSN key allowlist, utf8mb4, UTC session time zone, optional TLS. `MigrationManager` applies paired logical versions; SQLite DDL is transactional, MariaDB DDL failure may require manual repair before retry and is never silently marked applied.
+## Auth
+`AuthProviderInterface` + `LocalAuthProvider` now; LDAP/OIDC later. `AuthManager` + `SessionManager` + DB `user_sessions`. RBAC roles admin/technician/viewer with permission catalogue including future modules (unpublished).
+## Installer
+Token-gated multi-step wizard writes `config/config.php` atomically, migrates schema, creates first admin, then locks via `storage/install/installed.lock`.
+## UI
+Bootstrap 5 + vanilla JS, local assets only, cs/en dictionaries, light/dark themes. Dashboard explicitly states that empty/no-scan is not a security proof.
+## Integrations
+Source adapters remain future work (Nessus first, Wazuh later). Preserve provenance and avoid automatic merges on IP/CVE alone.

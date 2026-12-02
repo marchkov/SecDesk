@@ -5,6 +5,8 @@ parameters:
         - public
         - config
         - tests
+        - bin
     excludePaths:
         - config/config.php (?)
+        - app/Views/*
     treatPhpDocTypesAsCertain: false

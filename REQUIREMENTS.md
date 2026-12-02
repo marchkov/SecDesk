@@ -1,6 +1,6 @@
 # Functional requirements
-- Installer checks PHP extensions and permissions, supports SQLite/MariaDB, creates admin and schema, locks after setup.
-- Auth roles: Admin manages users, integrations, risks, backups and DB migration; Technician imports scans, updates work, comments; Viewer reads and exports permitted reports. Server-side enforcement. LDAP/AD later.
+- Installer checks PHP extensions and permissions, supports SQLite/MariaDB, creates admin and schema, locks after setup. Setup token required; refuses non-empty databases; atomic config write. (Implemented in 0.1.0-alpha.1)
+- Auth roles: Admin manages users, settings, audit and database info; Technician operational access (future scan/work modules); Viewer read-only. Server-side enforcement. LDAP/AD/OIDC later via AuthProviderInterface. (Local auth + RBAC implemented in 0.1.0-alpha.1)
 - Networks: editable VLAN name/ID, optional confirmed CIDR, description/location/notes. Auto-create unknown labels on import, never infer masks as facts.
 - Assets: internal ID, external source identities, multiple addresses, hostname, OS, groups/tags, criticality (Critical/High/Normal/Low/Unclassified), manual creation, ambiguous matches reviewed.
 - Import: multiple CSVs, preview, metadata/date override, hash duplicate protection, transactional import per scan, errors and row counts. Original reports optional attachments. Scans grouped into campaigns.

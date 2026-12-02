@@ -17,6 +17,19 @@ use RuntimeException;
  */
 final class ConnectionFactory
 {
+    private const MARIADB_ALLOWED_KEYS = [
+        'host',
+        'port',
+        'database',
+        'username',
+        'password',
+        'charset',
+        'ssl_ca',
+        'ssl_cert',
+        'ssl_key',
+        'ssl_verify',
+    ];
+
     /**
      * @param array<string, mixed> $config Full application config (expects database.*)
      */
@@ -35,6 +48,17 @@ final class ConnectionFactory
         return match ($driver) {
             'sqlite' => $this->createSqlite($this->requireSection($database, 'sqlite')),
             'mariadb' => $this->createMariadb($this->requireSection($database, 'mariadb')),
+            default => throw new InvalidArgumentException(
+                sprintf('Unsupported database driver "%s".', $driver)
+            ),
+        };
+    }
+
+    public function dialectFor(string $driver): DialectInterface
+    {
+        return match ($driver) {
+            'sqlite' => new SqliteDialect(),
+            'mariadb' => new MariadbDialect(),
             default => throw new InvalidArgumentException(
                 sprintf('Unsupported database driver "%s".', $driver)
             ),
@@ -77,34 +101,53 @@ final class ConnectionFactory
      */
     public function createMariadb(array $mariadb): PDO
     {
+        $this->assertMariadbKeysOnly($mariadb);
+
         $host = $this->requireString($mariadb, 'host');
+        $this->assertValidHost($host);
+
         $port = isset($mariadb['port']) ? (int) $mariadb['port'] : 3306;
+        if ($port < 1 || $port > 65535) {
+            throw new InvalidArgumentException('MariaDB port must be between 1 and 65535.');
+        }
+
         $database = $this->requireString($mariadb, 'database');
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $database)) {
+            throw new InvalidArgumentException('MariaDB database name contains invalid characters.');
+        }
+
         $username = $this->requireString($mariadb, 'username');
         $password = isset($mariadb['password']) && is_scalar($mariadb['password'])
             ? (string) $mariadb['password']
             : '';
+
         $charset = isset($mariadb['charset']) && is_string($mariadb['charset'])
             ? $mariadb['charset']
             : 'utf8mb4';
+        if ($charset !== 'utf8mb4') {
+            throw new InvalidArgumentException('MariaDB charset must be utf8mb4.');
+        }
 
         $this->assertPdoDriverAvailable('mysql', 'pdo_mysql');
 
+        $dsnHost = $this->dsnHost($host);
         $dsn = sprintf(
-            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-            $host,
+            'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+            $dsnHost,
             $port,
-            $database,
-            $charset
+            $database
         );
 
+        $options = array_merge($this->defaultOptions(), $this->mariadbSslOptions($mariadb));
+
         try {
-            $pdo = new PDO($dsn, $username, $password, $this->defaultOptions());
+            $pdo = new PDO($dsn, $username, $password, $options);
         } catch (PDOException $exception) {
             throw new RuntimeException('Unable to connect to MariaDB.', 0, $exception);
         }
 
-        $pdo->exec('SET NAMES ' . $pdo->quote($charset));
+        $pdo->exec("SET time_zone = '+00:00'");
+        $pdo->exec('SET NAMES utf8mb4');
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 
         return $pdo;
@@ -120,6 +163,90 @@ final class ConnectionFactory
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $mariadb
+     * @return array<int, mixed>
+     */
+    private function mariadbSslOptions(array $mariadb): array
+    {
+        $options = [];
+
+        $sslCa = $mariadb['ssl_ca'] ?? null;
+        if ($sslCa !== null && $sslCa !== '') {
+            if (!is_string($sslCa)) {
+                throw new InvalidArgumentException('MariaDB ssl_ca must be a string path.');
+            }
+            $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+        }
+
+        $sslCert = $mariadb['ssl_cert'] ?? null;
+        if ($sslCert !== null && $sslCert !== '') {
+            if (!is_string($sslCert)) {
+                throw new InvalidArgumentException('MariaDB ssl_cert must be a string path.');
+            }
+            $options[PDO::MYSQL_ATTR_SSL_CERT] = $sslCert;
+        }
+
+        $sslKey = $mariadb['ssl_key'] ?? null;
+        if ($sslKey !== null && $sslKey !== '') {
+            if (!is_string($sslKey)) {
+                throw new InvalidArgumentException('MariaDB ssl_key must be a string path.');
+            }
+            $options[PDO::MYSQL_ATTR_SSL_KEY] = $sslKey;
+        }
+
+        if (array_key_exists('ssl_verify', $mariadb)) {
+            $verify = $mariadb['ssl_verify'];
+            if (!is_bool($verify)) {
+                throw new InvalidArgumentException('MariaDB ssl_verify must be a boolean.');
+            }
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = $verify;
+        }
+
+        return $options;
+    }
+
+    /**
+     * @param array<string, mixed> $mariadb
+     */
+    private function assertMariadbKeysOnly(array $mariadb): void
+    {
+        foreach (array_keys($mariadb) as $key) {
+            if (!in_array($key, self::MARIADB_ALLOWED_KEYS, true)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Unexpected MariaDB configuration key "%s".',
+                    $key
+                ));
+            }
+        }
+    }
+
+    private function assertValidHost(string $host): void
+    {
+        if ($host === 'localhost') {
+            return;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_IPV6) !== false) {
+            return;
+        }
+
+        if (preg_match('/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$/', $host) === 1) {
+            return;
+        }
+
+        throw new InvalidArgumentException('MariaDB host must be a valid hostname, IPv4, or IPv6 address.');
+    }
+
+    private function dsnHost(string $host): string
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+            return '[' . $host . ']';
+        }
+
+        return $host;
     }
 
     private function assertPdoDriverAvailable(string $pdoDriver, string $extensionName): void

@@ -1,7 +1,7 @@
 # Roadmap
 Status legend: unchecked = planned, checked = implemented and verified with evidence in STATUS.md. Milestones are targets, not release claims.
 - [x] Phase 0 — documentation, agent rules, initial project skeleton and CI plan/config; verify no secrets and validate docs; no feature implementation. Evidence: PR #1 commit `82a2864`, CI https://github.com/marchkov/SecDesk/actions/runs/46898851353, technical acceptance recorded on PR #1.
-- [ ] 0.1.0 Foundation — installer, auth/RBAC, config, PDO drivers, paired migrations, localization/themes, CI on SQLite/MariaDB. Acceptance: clean install and auth tests on both, no public storage access. *(target version tag: 0.1.0-alpha.1; checkbox after review + owner testing)*
+- [ ] 0.1.0 Foundation — installer, auth/RBAC, config, PDO drivers, paired migrations, localization/themes, CI on SQLite/MariaDB. Acceptance: clean install and auth tests on both, no public storage access. *(implementation on `feature/installer-auth-foundation`, version `0.1.0-alpha.1`; checkbox after technical review + owner testing)*
 - [ ] 0.2.0 Nessus Import — normalized assets, scans/campaigns, CSV preview/batch/import/dedup, synthetic fixtures. Acceptance: multiline rows, metadata, repeated evidence, invalid file rollback and parity tests.
 - [ ] 0.3.0 Vulnerability Management — dashboard, VLAN/asset/finding views, pagination/filtering, historical/latest modes. Acceptance: correct counts, severity/info and source filters.
 - [ ] 0.4.0 Remediation — activity, statuses, bulk actions, tasks, accepted risks, roles. Acceptance: audit and authorization tests; completion never silently resolves.

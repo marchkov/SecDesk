@@ -1,28 +1,31 @@
 # Current status
 Date: 2026-12-02
-Current phase: Phase 0 accepted; starting 0.1.0 Foundation (`0.1.0-alpha.1`).
+Current phase: 0.1.0 Foundation (`0.1.0-alpha.1`) — implementation on `feature/installer-auth-foundation` pending technical review and owner testing.
+Branch/PR: to be linked after push.
 
-## Phase 0 acceptance
-- Technical review of PR #1 complete for commit `82a2864e8912956b2b4a5e9bfb86f9b6d028e082`.
-- Verified CI: https://github.com/marchkov/SecDesk/actions/runs/46898851353
-- Technical acceptance recorded on PR #1.
-- Owner approval granted to mark Phase 0 complete and merge PR #1.
+## Phase 0
+Accepted. Merge commit on `main` includes PR #1 (`82a2864` + acceptance). CI evidence: https://github.com/marchkov/SecDesk/actions/runs/46898851353
 
-## Agreed
-Product scope, technology stack, dual database portability, Nessus-first and Wazuh-ready design, review workflow.
+## Implemented (0.1.0-alpha.1 branch)
+- Paired SQLite/MariaDB migrations + MigrationManager + dialect adapters + ConnectionFactory TLS/DSN validation.
+- Multi-step installer with setup token, concurrency lock, non-empty DB refusal, atomic config write, post-install lock.
+- Local auth (Argon2id/default), sessions, CSRF, rate limiting, idle/absolute timeouts, session revocation.
+- RBAC Admin/Technician/Viewer with server-side Gate; Administration Users/Settings/Database/Audit; profile password change.
+- Bootstrap 5 local assets, cs/en i18n, light/dark themes, empty Dashboard with explicit no-scan disclaimer.
+- Automated Foundation tests (SQLite local; MariaDB required in CI).
 
-## Implemented
-Phase 0 project foundation (skeleton, Composer/PSR-4, ConnectionFactory, CI, dual-engine smoke tests, secure baseline). See merged PR #1.
+## Not accepted yet
+0.1.0 checkbox remains unchecked until technical review + owner testing.
 
-## In progress
-0.1.0 Foundation on `feature/installer-auth-foundation`: installer, auth/RBAC, paired migrations, localization/themes, admin UI.
-
-## Not started
+## Out of scope (not started)
 Nessus import, vulnerability management, Wazuh, portable DB wizard.
 
-## Blockers / open questions
-- Actual Wazuh deployment/version, confirmed network CIDRs, exact deployment environment, retention policy.
-- License still undecided.
+## Verified locally
+- `composer validate --strict` OK
+- `composer test` OK (18 tests, 99 assertions, 2 skipped: MariaDB unset)
+- `composer phpstan` OK (level 8)
+- `composer cs` OK
+- `composer audit --locked` OK (no advisories)
 
 ## Next
-Implement and open PR for 0.1.0-alpha.1 Foundation. Do not mark 0.1.0 accepted before technical review and owner testing. Do not start 0.2.0.
+Technical review of Foundation PR. Manual UAT of installer/login/themes. Do not start 0.2.0.

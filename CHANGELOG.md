@@ -2,18 +2,15 @@
 ## Unreleased
 
 ### Added
-- Phase 0 project foundation: directory skeleton, Composer PSR-4 autoloading, PHP 8.4 constraint.
-- Development tooling: PHPUnit, PHPStan (level 8), PHPCS (PSR-12).
-- GitHub Actions CI for coding standards, static analysis, and SQLite/MariaDB smoke tests.
-- `config/config.example.php` and `SecDesk\Database\ConnectionFactory` for dual-engine PDO bootstrap.
-- `docs/development.md` with local setup, web-server guidance and quality commands.
+- 0.1.0-alpha.1 Foundation: web installer, local authentication, RBAC, admin user/settings/audit/database pages.
+- Paired SQLite/MariaDB foundation migrations, MigrationManager, dialect adapters, MariaDB TLS/DSN validation.
+- Czech/English localization and light/dark themes with persistent preferences.
+- Docs: `docs/installation.md`, `docs/authentication.md`, `docs/deployment.md`.
 
 ### Changed
-- Database parity tests now exercise SQLite and MariaDB exclusively through `ConnectionFactory::createFromConfig()`.
-- PDO engine extensions are conditional (`suggest` + runtime validation) instead of hard-requiring `ext-pdo_sqlite`.
-- Storage Git rules use deny-by-default allowlisting; Apache `.htaccess` uses 2.4 `Require` syntax only.
-- SQLite connections set `PRAGMA synchronous = FULL` in addition to WAL/foreign_keys/busy_timeout.
+- Front controller now boots the application MVC stack (no longer Phase 0 stub).
+- Composer/dev tooling remain minimal; Bootstrap 5 assets hosted locally under `public/assets/vendor`.
 
 ### Notes
-- No application features (installer, auth, imports, integrations) are released yet.
-- CI basic secret scan is a shallow heuristic; see `docs/development.md`.
+- No Nessus import, Wazuh, or portable database wizard yet.
+- 0.1.0 is not accepted until technical review and owner testing.

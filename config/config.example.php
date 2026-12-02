@@ -17,6 +17,8 @@ return [
         'url' => 'https://secdesk.example.local',
         'timezone' => 'UTC',
         'locale' => 'cs',
+        'theme' => 'light',
+        'version' => '0.1.0-alpha.1',
     ],
 
     'database' => [
@@ -33,6 +35,10 @@ return [
             'username' => 'secdesk',
             'password' => '',
             'charset' => 'utf8mb4',
+            'ssl_ca' => null,
+            'ssl_cert' => null,
+            'ssl_key' => null,
+            'ssl_verify' => true,
         ],
     ],
 
@@ -42,6 +48,11 @@ return [
         'cookie_secure' => true,
         'cookie_httponly' => true,
         'cookie_samesite' => 'Lax',
+        'idle_timeout_seconds' => 1800,
+        'absolute_timeout_seconds' => 28800,
+        'login_rate_window_seconds' => 900,
+        'login_rate_max_attempts' => 5,
+        'password_min_length' => 12,
     ],
 
     'paths' => [
@@ -49,5 +60,6 @@ return [
         'uploads' => __DIR__ . '/../storage/uploads',
         'backups' => __DIR__ . '/../storage/backups',
         'logs' => __DIR__ . '/../storage/logs',
+        'install' => __DIR__ . '/../storage/install',
     ],
 ];

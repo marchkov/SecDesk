@@ -10,9 +10,14 @@
 
     <exclude-pattern>*/vendor/*</exclude-pattern>
     <exclude-pattern>*/storage/*</exclude-pattern>
+    <exclude-pattern>*/app/Views/*</exclude-pattern>
     <exclude-pattern>config/config.php</exclude-pattern>
 
     <rule ref="PSR12"/>
+    <rule ref="Generic.Files.LineLength">
+        <severity name="lineLimit" value="160"/>
+        <severity name="absoluteLineLimit" value="200"/>
+    </rule>
 
     <arg name="colors"/>
     <arg value="p"/>

@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SecDesk\Auth;
+
+use SecDesk\Http\Request;
+use SecDesk\Repositories\SessionRepository;
+use SecDesk\Support\Clock;
+
+final class SessionManager
+{
+    /**
+     * @param array<string, mixed> $securityConfig
+     */
+    public function __construct(
+        private readonly SessionRepository $sessions,
+        private readonly array $securityConfig,
+    ) {
+    }
+
+    /**
+     * @param array<string, mixed> $securityConfig
+     */
+    public static function configureCookieParams(array $securityConfig, bool $https): void
+    {
+        $name = (string) ($securityConfig['session_name'] ?? 'secdesk_session');
+        session_name($name);
+        $sameSite = (string) ($securityConfig['cookie_samesite'] ?? 'Lax');
+        if (!in_array($sameSite, ['Lax', 'Strict', 'None'], true)) {
+            $sameSite = 'Lax';
+        }
+        $preferSecure = (bool) ($securityConfig['cookie_secure'] ?? true);
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            // Honor configured preference, but never mark Secure on plain HTTP.
+            'secure' => $preferSecure ? $https : false,
+            'httponly' => (bool) ($securityConfig['cookie_httponly'] ?? true),
+            'samesite' => $sameSite,
+        ]);
+    }
+
+    public function start(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    public function establish(array $user, Request $request): void
+    {
+        session_regenerate_id(true);
+        $sessionId = session_id();
+        if (!is_string($sessionId) || $sessionId === '') {
+            throw new \RuntimeException('Unable to establish session id.');
+        }
+        $absolute = (int) ($this->securityConfig['absolute_timeout_seconds'] ?? 28800);
+        $now = Clock::nowUtc();
+        $_SESSION['user_id'] = (int) $user['id'];
+        $_SESSION['login_at'] = $now->format('Y-m-d H:i:s');
+        $_SESSION['last_seen_at'] = $now->format('Y-m-d H:i:s');
+        $_SESSION['absolute_expires_at'] = $now->modify('+' . $absolute . ' seconds')->format('Y-m-d H:i:s');
+        $_SESSION['auth_provider'] = 'local';
+
+        $this->sessions->create(
+            (int) $user['id'],
+            $sessionId,
+            $request->ip(),
+            $request->userAgent(),
+            (string) $_SESSION['absolute_expires_at']
+        );
+    }
+
+    public function destroyCurrent(): void
+    {
+        $sessionId = session_id();
+        if (is_string($sessionId) && $sessionId !== '') {
+            $this->sessions->revoke($sessionId);
+        }
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            $cookieName = session_name();
+            if ($cookieName === false) {
+                session_destroy();
+                return;
+            }
+            setcookie($cookieName, '', [
+                'expires' => time() - 42000,
+                'path' => $params['path'],
+                'domain' => $params['domain'],
+                'secure' => (bool) $params['secure'],
+                'httponly' => (bool) $params['httponly'],
+                'samesite' => $params['samesite'],
+            ]);
+        }
+        session_destroy();
+    }
+
+    public function revokeAllForUser(int $userId): void
+    {
+        $this->sessions->revokeAllForUser($userId);
+    }
+
+    /**
+     * @return array{valid:bool,user_id:?int,reason:?string}
+     */
+    public function validate(Request $request): array
+    {
+        $userId = $_SESSION['user_id'] ?? null;
+        if (!is_int($userId) && !(is_string($userId) && ctype_digit($userId))) {
+            return ['valid' => false, 'user_id' => null, 'reason' => 'anonymous'];
+        }
+        $userId = (int) $userId;
+        $sessionId = session_id();
+        if (!is_string($sessionId) || $sessionId === '') {
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'missing'];
+        }
+        $row = $this->sessions->findActive($sessionId);
+        if ($row === null) {
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'revoked'];
+        }
+
+        $now = Clock::nowUtc();
+        $absolute = (string) ($_SESSION['absolute_expires_at'] ?? $row['absolute_expires_at']);
+        if ($now->format('Y-m-d H:i:s') > $absolute) {
+            $this->sessions->revoke($sessionId);
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'absolute_timeout'];
+        }
+
+        $idle = (int) ($this->securityConfig['idle_timeout_seconds'] ?? 1800);
+        $lastSeen = (string) ($_SESSION['last_seen_at'] ?? $row['last_seen_at']);
+        $lastSeenAt = new \DateTimeImmutable($lastSeen, new \DateTimeZone('UTC'));
+        if ($now->getTimestamp() - $lastSeenAt->getTimestamp() > $idle) {
+            $this->sessions->revoke($sessionId);
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'idle_timeout'];
+        }
+
+        $_SESSION['last_seen_at'] = $now->format('Y-m-d H:i:s');
+        $this->sessions->touch($sessionId);
+        return ['valid' => true, 'user_id' => $userId, 'reason' => null];
+    }
+}
