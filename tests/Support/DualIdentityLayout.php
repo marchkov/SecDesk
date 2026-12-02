@@ -70,10 +70,15 @@ final class DualIdentityLayout
             self::sudo('chmod 0750 ' . escapeshellarg($root . '/var'));
         }
 
-        $config = $root . '/config/config.php';
+        $configDir = $root . '/config';
+        if (is_dir($configDir)) {
+            // setgid so atomic config rewrites inherit the runtime group (0640 group-read).
+            self::sudo('chmod 2750 ' . escapeshellarg($configDir));
+        }
+        $config = $configDir . '/config.php';
         if (is_file($config)) {
             self::sudo('chmod 0640 ' . escapeshellarg($config));
-            self::sudo('chmod 0750 ' . escapeshellarg($root . '/config'));
+            self::sudo('chgrp ' . $qRuntime . ' ' . escapeshellarg($config));
         }
 
         $priv = $root . '/var/secdesk-update';

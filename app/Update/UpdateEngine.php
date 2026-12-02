@@ -365,9 +365,15 @@ final class UpdateEngine
             return;
         }
         $gid = (int) $pw['gid'];
+        $current = function_exists('filegroup') ? @filegroup($configPath) : false;
+        if (is_int($current) && $current === $gid) {
+            @chgrp($configDir, $gid);
+            return;
+        }
         $grouped = @chgrp($configPath, $gid);
         @chgrp($configDir, $gid);
-        if ($grouped !== true) {
+        $after = function_exists('filegroup') ? @filegroup($configPath) : false;
+        if ($grouped !== true && !(is_int($after) && $after === $gid)) {
             throw new RuntimeException(
                 'Unable to chgrp config.php to update.runtime_user=' . $runtime
                 . ' (gid ' . $gid . '). Add the deploy user to that group '

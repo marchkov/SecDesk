@@ -95,9 +95,11 @@ jobs:
           SECDESK_TEST_DEPLOY_USER: secdesk-deploy
           SECDESK_TEST_RUNTIME_USER: secdesk-www
         run: |
-          # Refresh supplementary groups so in-process chgrp(nobody/secdesk-www) works.
+          # Run PHPUnit with runtime groups active so in-process chgrp/setgid works.
           NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"
-          sg "${NOBODY_GROUP}" -c "sg secdesk-www -c 'composer test'"
+          id
+          getent group secdesk-www "${NOBODY_GROUP}" || true
+          sg secdesk-www -c "sg ${NOBODY_GROUP} -c 'id; composer test'"
 
       - name: Secret scan (basic heuristic)
         run: |

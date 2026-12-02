@@ -96,10 +96,10 @@ final class UpdateCoreTest extends TestCase
             'public_key_path' => $pub,
             'privileged_root' => $this->harness->root() . '/var/secdesk-update',
             'drain_seconds' => 1,
-            // Containment: parents must not be writable by runtime. Use nobody so harness /var owned
-            // by the process user is not treated as a runtime-writable parent. Dual-identity CI users
-            // stay in UpdateIdentityLinuxTest only.
-            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody'),
+            // Prefer CI runtime (secdesk-www); fall back to nobody. Layout is deploy:runtime with
+            // group-read only on parents so containment still refuses runtime-writable ancestors.
+            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER')
+                ?: (getenv('SECDESK_TEST_RUNTIME_USER') ?: 'nobody')),
             'deploy_user' => (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
                 ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
                 : 'root'),
@@ -115,8 +115,9 @@ final class UpdateCoreTest extends TestCase
     private function provisionForTests(UpdateServiceFactory $factory): void
     {
         $factory->provisionPrivilegedWorkspace();
-        $runtime = (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody');
-        $deploy = (string) ($factory->paths()->root() !== '' && function_exists('posix_geteuid') && function_exists('posix_getpwuid')
+        $runtime = (string) (getenv('SECDESK_CORE_RUNTIME_USER')
+            ?: (getenv('SECDESK_TEST_RUNTIME_USER') ?: 'nobody'));
+        $deploy = (function_exists('posix_geteuid') && function_exists('posix_getpwuid')
             ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
             : 'root');
         // Production model: deploy:runtime, group-read code/config, group-write storage, no world a+/0777.
