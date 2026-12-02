@@ -21,10 +21,10 @@ final class MigrationManagerTest extends TestCase
         $manager = MigrationManager::fromProjectRoot($root);
         $manager->ensureMigrationsTable($pdo, new SqliteDialect());
         $manager->applyPending($pdo, 'sqlite');
-        $this->assertSame(3, $manager->currentVersion($pdo));
+        $this->assertSame(4, $manager->currentVersion($pdo));
 
         $applied = $manager->listApplied($pdo);
-        $this->assertCount(3, $applied);
+        $this->assertCount(4, $applied);
 
         // Tampering with an applied checksum must fail closed.
         $pdo->exec("UPDATE schema_migrations SET checksum = 'deadbeef' WHERE version = 1");

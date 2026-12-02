@@ -32,9 +32,11 @@
 - Bootstrap 5.3 color modes via `data-bs-theme`
 - Default theme is **dark** for new installs, new users and visitors without a preference
 - Theme switcher is available on installer, login and authenticated pages
-- Pre-login preference is stored in the `secdesk_theme` cookie
-- Authenticated individual preference is stored on the user (`preferred_theme` / `preferred_locale`); administrator defaults remain in `settings.app.theme`
-- Resolution order: cookie → session → user preference → admin default → config → dark
+- Pre-login theme/locale cookies: `secdesk_theme`, `secdesk_locale`
+- Authenticated individual preferences: `users.preferred_theme` / `users.preferred_locale` (theme and locale update independently)
+- Administrator defaults remain in `settings.app.theme` / `settings.app.locale` (Admin only)
+- After login, explicit user preferences override anonymous cookies; `theme-boot.js` respects `data-theme-locked` for authenticated pages
+- Username normalization: trim + Unicode lowercase with diacritics preserved; MariaDB column is `utf8mb4_bin`
 - Existing explicit preferences are preserved (migration `002_default_dark_theme` uses insert-if-missing)
 
 ## RBAC

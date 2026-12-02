@@ -23,6 +23,8 @@ final class InstallController
         private readonly Csrf $csrf,
         private readonly Translator $translator,
         private readonly PasswordHasher $hasher,
+        private readonly bool $https = false,
+        private readonly bool $allowInsecureInstall = false,
     ) {
     }
 
@@ -109,6 +111,7 @@ final class InstallController
                 $state['step'] = 5;
                 break;
             case 5:
+                $this->installer->assertSecureTransportForSecrets($this->https, $this->allowInsecureInstall);
                 $driver = (string) (($state['database']['driver'] ?? 'sqlite'));
                 if ($driver === 'sqlite') {
                     $path = $request->bodyString(
@@ -152,6 +155,7 @@ final class InstallController
                 $state['step'] = 6;
                 break;
             case 6:
+                $this->installer->assertSecureTransportForSecrets($this->https, $this->allowInsecureInstall);
                 $password = $request->password('password');
                 $confirm = $request->password('password_confirm');
                 if ($password !== $confirm) {
@@ -252,6 +256,7 @@ final class InstallController
             || str_starts_with($message, 'Unsupported')
             || str_starts_with($message, 'Cannot')
             || str_starts_with($message, 'Application is already')
+            || str_starts_with($message, 'HTTPS is required')
         ) {
             return $message;
         }

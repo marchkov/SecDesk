@@ -32,11 +32,17 @@ Open `/install`, paste the token, and complete the wizard. Installer progress is
 
 After success, `storage/install/installed.lock` is written and the setup token is removed. `/install` redirects to login.
 
+## Transport security for setup secrets
+
+Administrator passwords and MariaDB credentials are accepted only over HTTPS, unless local development explicitly enables `security.allow_insecure_install` or `SECDESK_ALLOW_INSECURE_INSTALL=1`.
+
 ## Concurrency and recovery
 
 - Concurrent installs are guarded by a stable `storage/install/install.lock` flock (the lock file is never unlinked while held).
-- Interrupted installs: incomplete `config.php.tmp` may be removed; existing database files are never deleted automatically. An orphan `config.php` without `installed.lock` must be resolved manually.
+- Interrupted installs: incomplete `config.php.tmp` may be removed; **existing database files are never deleted or overwritten automatically**.
+- An orphan `config.php` without `installed.lock` is refused at finalize — inspect and repair manually before retrying.
 - Already-installed systems refuse token regeneration and installer finalization.
+- SQLite targets under `storage/` only; symbolic links are rejected; non-empty existing DB files are refused.
 
 ## MariaDB TLS
 

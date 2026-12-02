@@ -49,6 +49,8 @@ return [
         'cookie_httponly' => true,
         'cookie_samesite' => 'Lax',
         'require_https' => true,
+        // Local HTTP installer only when explicitly enabled (never in production).
+        'allow_insecure_install' => false,
         // Explicit reverse-proxy trust only. Empty = ignore X-Forwarded-* headers.
         'trusted_proxies' => [
             // '10.0.0.1',

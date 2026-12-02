@@ -2,17 +2,19 @@
 
 declare(strict_types=1);
 
+use SecDesk\Support\Locale;
 use SecDesk\Support\Theme;
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
 /** @var array<string, mixed>|null $authUser */
 $theme = Theme::normalize(isset($theme) ? (string) $theme : null);
-$locale = $locale ?? 'cs';
+$locale = Locale::normalize(isset($locale) ? (string) $locale : null);
 $isAdmin = is_array($authUser) && ($authUser['role'] ?? '') === 'admin';
+$themeLocked = is_array($authUser);
 ?>
 <!DOCTYPE html>
-<html lang="<?= $e($locale) ?>" data-bs-theme="<?= $e($theme) ?>">
+<html lang="<?= $e($locale) ?>" data-bs-theme="<?= $e($theme) ?>"<?= $themeLocked ? ' data-theme-locked="1"' : '' ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,6 +37,7 @@ $isAdmin = is_array($authUser) && ($authUser['role'] ?? '') === 'admin';
             <?php endif; ?>
         </div>
         <div class="d-flex align-items-center gap-3">
+            <?php require __DIR__ . '/../partials/locale-switcher.php'; ?>
             <?php require __DIR__ . '/../partials/theme-switcher.php'; ?>
             <a class="nav-link" href="/profile"><?= $e($t('nav.profile')) ?></a>
             <form method="post" action="/logout" class="m-0">

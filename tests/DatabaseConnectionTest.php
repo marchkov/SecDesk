@@ -250,15 +250,7 @@ final class DatabaseConnectionTest extends TestCase
      */
     private function mariadbConfigOrSkip(): array
     {
-        $host = getenv('SECDESK_MARIADB_HOST');
-        $database = getenv('SECDESK_MARIADB_DATABASE');
-        $username = getenv('SECDESK_MARIADB_USER');
-
-        $configured = is_string($host) && $host !== ''
-            && is_string($database) && $database !== ''
-            && is_string($username) && $username !== '';
-
-        if (!$configured) {
+        if (!\SecDesk\Tests\Support\DestructiveMariadb::isConfigured()) {
             if ($this->isCiEnvironment()) {
                 $this->fail(
                     'MariaDB must be configured in CI via SECDESK_MARIADB_HOST, '
@@ -280,20 +272,13 @@ final class DatabaseConnectionTest extends TestCase
             $this->markTestSkipped('pdo_mysql extension is not available.');
         }
 
-        $port = getenv('SECDESK_MARIADB_PORT');
-        $password = getenv('SECDESK_MARIADB_PASSWORD');
+        // Validates disposable name, dedicated user and destructive opt-in before any SQL.
+        $mariadb = \SecDesk\Tests\Support\DestructiveMariadb::requireConfig();
 
         return [
             'database' => [
                 'driver' => 'mariadb',
-                'mariadb' => [
-                    'host' => $host,
-                    'port' => is_string($port) && $port !== '' ? (int) $port : 3306,
-                    'database' => $database,
-                    'username' => $username,
-                    'password' => $password === false ? '' : (string) $password,
-                    'charset' => 'utf8mb4',
-                ],
+                'mariadb' => $mariadb,
             ],
         ];
     }

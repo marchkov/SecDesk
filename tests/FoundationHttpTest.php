@@ -21,6 +21,7 @@ final class FoundationHttpTest extends TestCase
 
     protected function setUp(): void
     {
+        putenv('SECDESK_ALLOW_INSECURE_INSTALL=1');
         $this->harness = new FoundationHarness();
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
@@ -131,22 +132,58 @@ final class FoundationHttpTest extends TestCase
             'redirect' => '/dashboard',
         ]));
         $this->assertSame(302, $themeResp->status());
+        $localeResp = $app->handle($this->request('POST', '/preferences/locale', [
+            '_csrf' => (new Csrf())->token(),
+            'locale' => 'en',
+            'redirect' => '/dashboard',
+        ]));
+        $this->assertSame(302, $localeResp->status());
         $this->assertSame('dark', $settings->get('app.theme'));
+        $this->assertSame('cs', $settings->get('app.locale'));
         $viewerRow = $users->findById((int) $viewer['id']);
         $this->assertSame('light', $viewerRow['preferred_theme'] ?? null);
+        $this->assertSame('en', $viewerRow['preferred_locale'] ?? null);
 
-        $this->logoutViaApp($app);
-        $this->loginViaApp($app, 'tech1', 'TechPassword123');
+        $dash = $app->handle($this->request('GET', '/dashboard'));
+        $this->assertSame(200, $dash->status());
+        $this->assertStringContainsString('data-bs-theme="light"', $dash->body());
+        $this->assertStringContainsString('data-theme-locked="1"', $dash->body());
+        $this->assertStringContainsString('lang="en"', $dash->body());
+
+        // Theme update must not clear locale preference.
         $app->handle($this->request('POST', '/preferences/theme', [
             '_csrf' => (new Csrf())->token(),
             'theme' => 'dark',
             'redirect' => '/dashboard',
         ]));
+        $viewerRow = $users->findById((int) $viewer['id']);
+        $this->assertSame('dark', $viewerRow['preferred_theme'] ?? null);
+        $this->assertSame('en', $viewerRow['preferred_locale'] ?? null);
+
+        $this->logoutViaApp($app);
+        $this->loginViaApp($app, 'tech1', 'TechPassword123');
+        $app->handle($this->request('POST', '/preferences/theme', [
+            '_csrf' => (new Csrf())->token(),
+            'theme' => 'light',
+            'redirect' => '/dashboard',
+        ]));
+        $app->handle($this->request('POST', '/preferences/locale', [
+            '_csrf' => (new Csrf())->token(),
+            'locale' => 'cs',
+            'redirect' => '/dashboard',
+        ]));
         $techRow = $users->findById((int) $tech['id']);
         $viewerRow = $users->findById((int) $viewer['id']);
-        $this->assertSame('dark', $techRow['preferred_theme'] ?? null);
-        $this->assertSame('light', $viewerRow['preferred_theme'] ?? null);
+        $this->assertSame('light', $techRow['preferred_theme'] ?? null);
+        $this->assertSame('cs', $techRow['preferred_locale'] ?? null);
+        $this->assertSame('dark', $viewerRow['preferred_theme'] ?? null);
+        $this->assertSame('en', $viewerRow['preferred_locale'] ?? null);
         $this->assertSame('dark', $settings->get('app.theme'));
+        $this->assertSame('cs', $settings->get('app.locale'));
+
+        $techDash = $app->handle($this->request('GET', '/dashboard'));
+        $this->assertStringContainsString('data-bs-theme="light"', $techDash->body());
+        $this->assertStringContainsString('lang="cs"', $techDash->body());
 
         $settings->set('app.theme', 'light');
         $this->assertSame('light', $settings->get('app.theme'));

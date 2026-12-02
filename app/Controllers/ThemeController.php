@@ -32,11 +32,11 @@ final class ThemeController
         Theme::persistCookie($theme, $this->https);
         $_SESSION['theme'] = $theme;
 
-        // Individual preference only — never overwrite administrator global app.theme defaults.
+        // Theme-only update — never clears preferred_locale.
         if ($this->auth !== null && $this->auth->check() && $this->users !== null) {
             $userId = $this->auth->userId();
             if ($userId !== null) {
-                $this->users->updatePreferences($userId, $theme, null);
+                $this->users->setPreferredTheme($userId, $theme);
             }
         }
 

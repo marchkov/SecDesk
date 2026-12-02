@@ -50,14 +50,21 @@ composer cs
 MariaDB parity tests (optional locally, **required in CI**):
 
 ```bash
+export SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS=1
+export SECDESK_ALLOW_INSECURE_INSTALL=1   # HTTP installer tests only
 export SECDESK_MARIADB_HOST=127.0.0.1
 export SECDESK_MARIADB_PORT=3306
 export SECDESK_MARIADB_DATABASE=secdesk_test
-export SECDESK_MARIADB_USER=secdesk
-export SECDESK_MARIADB_PASSWORD=secdesk
+export SECDESK_MARIADB_USER=secdesk_test
+export SECDESK_MARIADB_PASSWORD=secdesk_test
 composer test
-# or: composer test:mariadb
 ```
+
+Destructive MariaDB tests are centralized in `tests/Support/DestructiveMariadb.php`:
+- require `SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS=1`
+- database name must match `^secdesk_(test|ci)(_[a-z0-9]+)?$` (plain `secdesk` is rejected)
+- username must be a dedicated `secdesk_test` / `secdesk_ci` account
+- refuse unexpected non-Foundation tables before DROP
 
 Locally, MariaDB tests are skipped when those variables are unset. In CI (`GITHUB_ACTIONS`/`CI`) or when `SECDESK_REQUIRE_MARIADB=1`, missing MariaDB configuration fails the suite instead of skipping.
 

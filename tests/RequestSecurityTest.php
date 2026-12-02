@@ -80,4 +80,46 @@ final class RequestSecurityTest extends TestCase
         $ok = new Request('POST', '/', [], ['redirect' => '/profile'], [], []);
         $this->assertSame('/profile', $ok->safeRedirectPath('redirect', '/'));
     }
+
+    public function testRemoteMariadbRequiresVerifiedTls(): void
+    {
+        $factory = new \SecDesk\Database\ConnectionFactory();
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('ssl_ca');
+        $factory->createMariadb([
+            'host' => 'db.example.internal',
+            'port' => 3306,
+            'database' => 'secdesk_test',
+            'username' => 'secdesk_test',
+            'password' => '',
+            'charset' => 'utf8mb4',
+            'ssl_verify' => true,
+        ]);
+    }
+
+    public function testInstallerRejectsInsecureSecretTransport(): void
+    {
+        $root = sys_get_temp_dir() . '/secdesk-https-' . bin2hex(random_bytes(3));
+        mkdir($root . '/storage/install', 0770, true);
+        mkdir($root . '/config', 0770, true);
+        copy(dirname(__DIR__) . '/config/config.example.php', $root . '/config/config.example.php');
+        $installer = new \SecDesk\Services\InstallerService(
+            $root,
+            new \SecDesk\Database\ConnectionFactory(),
+            \SecDesk\Database\MigrationManager::fromProjectRoot(dirname(__DIR__)),
+            new \SecDesk\Auth\PasswordHasher(),
+            new \SecDesk\Services\ConfigWriter($root . '/config/config.php'),
+        );
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('HTTPS is required');
+        try {
+            $installer->assertSecureTransportForSecrets(false, false);
+        } finally {
+            @unlink($root . '/config/config.example.php');
+            @rmdir($root . '/config');
+            @rmdir($root . '/storage/install');
+            @rmdir($root . '/storage');
+            @rmdir($root);
+        }
+    }
 }

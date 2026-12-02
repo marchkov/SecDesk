@@ -140,6 +140,12 @@ final class SessionManager
             return ['valid' => false, 'user_id' => $userId, 'reason' => 'revoked'];
         }
 
+        // Stored session row must belong to the PHP session identity.
+        if ((int) ($row['user_id'] ?? 0) !== $userId) {
+            $this->sessions->revoke($sessionId);
+            return ['valid' => false, 'user_id' => $userId, 'reason' => 'user_mismatch'];
+        }
+
         $bindIp = (bool) ($this->securityConfig['session_bind_ip'] ?? true);
         $bindUa = (bool) ($this->securityConfig['session_bind_user_agent'] ?? true);
         if ($bindIp && isset($_SESSION['bound_ip']) && (string) $_SESSION['bound_ip'] !== $request->ip()) {

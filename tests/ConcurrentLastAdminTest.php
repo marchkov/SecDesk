@@ -8,8 +8,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use SecDesk\Auth\PasswordHasher;
 use SecDesk\Authorization\Role;
-use SecDesk\Database\ConnectionFactory;
 use SecDesk\Repositories\UserRepository;
+use SecDesk\Tests\Support\DestructiveMariadb;
 use SecDesk\Tests\Support\FoundationHarness;
 
 final class ConcurrentLastAdminTest extends TestCase
@@ -27,17 +27,15 @@ final class ConcurrentLastAdminTest extends TestCase
     }
 
     #[Group('sqlite')]
-    public function testCrossConnectionDemotionLeavesOneAdminSqlite(): void
+    public function testConcurrentProcessDemotionLeavesOneAdminSqlite(): void
     {
         $installed = $this->harness->installSqlite('Boss', 'BossPassword123!');
         $path = (string) $installed['config']['database']['sqlite']['path'];
-        $pdo1 = $installed['pdo'];
-        $pdo2 = (new ConnectionFactory())->createSqlite(['path' => $path]);
-        $this->assertCrossConnectionDemotion($pdo1, $pdo2);
+        $this->assertConcurrentProcessDemotion($installed['pdo'], $path);
     }
 
     #[Group('mariadb')]
-    public function testCrossConnectionDemotionLeavesOneAdminMariadb(): void
+    public function testConcurrentProcessDemotionLeavesOneAdminMariadb(): void
     {
         $installed = $this->harness->installMariadbOrNull('Boss', 'BossPassword123!');
         if ($installed === null) {
@@ -46,50 +44,75 @@ final class ConcurrentLastAdminTest extends TestCase
             }
             $this->markTestSkipped('MariaDB not configured.');
         }
-        $pdo2 = $this->secondMariadbConnectionFromEnv();
-        $this->assertCrossConnectionDemotion($installed['pdo'], $pdo2);
+        DestructiveMariadb::requireConfig();
+        $this->assertConcurrentProcessDemotion($installed['pdo'], 'mariadb');
     }
 
-    private function assertCrossConnectionDemotion(\PDO $pdo1, \PDO $pdo2): void
+    private function assertConcurrentProcessDemotion(\PDO $pdo, string $engineArg): void
     {
-        $users1 = new UserRepository($pdo1);
+        $users = new UserRepository($pdo);
         $hasher = new PasswordHasher();
-        $adminA = $users1->findByUsername('Boss');
+        $adminA = $users->findByUsername('Boss');
         $this->assertNotNull($adminA);
-        $adminB = $users1->create('BossTwo', 'Boss Two', $hasher->hash('BossPassword123!'), Role::ADMIN, true);
-        $this->assertSame(2, $users1->countActiveAdmins());
+        $adminB = $users->create('BossTwo', 'Boss Two', $hasher->hash('BossPassword123!'), Role::ADMIN, true);
+        $this->assertSame(2, $users->countActiveAdmins());
 
-        $users2 = new UserRepository($pdo2);
+        $worker = __DIR__ . '/bin/demote-admin-worker.php';
+        $php = PHP_BINARY;
+        $cmdA = [
+            $php,
+            $worker,
+            $engineArg,
+            (string) $adminA['id'],
+            'Boss',
+            '0',
+        ];
+        $cmdB = [
+            $php,
+            $worker,
+            $engineArg,
+            (string) $adminB['id'],
+            'Boss Two',
+            '0',
+        ];
 
-        // Connection 1 demotes A under row/transaction lock.
-        $users1->updateProfileGuardingLastAdmin((int) $adminA['id'], 'Boss', Role::VIEWER, true);
-        $this->assertSame(1, $users1->countActiveAdmins());
-
-        // Connection 2 racing to demote B must observe the locked/updated count and fail.
-        $failed = false;
-        try {
-            $users2->updateProfileGuardingLastAdmin((int) $adminB['id'], 'Boss Two', Role::VIEWER, false);
-        } catch (\RuntimeException $exception) {
-            $failed = str_contains($exception->getMessage(), 'last active administrator');
+        $spec = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $env = [];
+        foreach (['SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS', 'SECDESK_MARIADB_HOST', 'SECDESK_MARIADB_PORT', 'SECDESK_MARIADB_DATABASE', 'SECDESK_MARIADB_USER', 'SECDESK_MARIADB_PASSWORD', 'SystemRoot', 'PATH', 'PATHEXT', 'PHP_BINARY'] as $key) {
+            $value = getenv($key);
+            if (is_string($value) && $value !== '') {
+                $env[$key] = $value;
+            }
         }
-        $this->assertTrue($failed, 'Second demotion of the remaining administrator must fail.');
-        $this->assertSame(1, $users1->countActiveAdmins());
-    }
+        if (!isset($env['PATH']) && isset($_SERVER['PATH']) && is_string($_SERVER['PATH'])) {
+            $env['PATH'] = $_SERVER['PATH'];
+        }
 
-    private function secondMariadbConnectionFromEnv(): \PDO
-    {
-        $host = (string) getenv('SECDESK_MARIADB_HOST');
-        $database = (string) getenv('SECDESK_MARIADB_DATABASE');
-        $username = (string) getenv('SECDESK_MARIADB_USER');
-        $port = getenv('SECDESK_MARIADB_PORT');
-        $password = getenv('SECDESK_MARIADB_PASSWORD');
-        return (new ConnectionFactory())->createMariadb([
-            'host' => $host,
-            'port' => is_string($port) && $port !== '' ? (int) $port : 3306,
-            'database' => $database,
-            'username' => $username,
-            'password' => $password === false ? '' : (string) $password,
-            'charset' => 'utf8mb4',
-        ]);
+        $cwd = dirname(__DIR__);
+        $procA = proc_open($cmdA, $spec, $pipesA, $cwd, $env);
+        $procB = proc_open($cmdB, $spec, $pipesB, $cwd, $env);
+        $this->assertNotFalse($procA);
+        $this->assertNotFalse($procB);
+
+        fclose($pipesA[0]);
+        fclose($pipesB[0]);
+        $outA = stream_get_contents($pipesA[1]);
+        $outB = stream_get_contents($pipesB[1]);
+        fclose($pipesA[1]);
+        fclose($pipesB[1]);
+        fclose($pipesA[2]);
+        fclose($pipesB[2]);
+        $codeA = proc_close($procA);
+        $codeB = proc_close($procB);
+
+        $okCount = (int) ($codeA === 0) + (int) ($codeB === 0);
+        $failCount = (int) ($codeA !== 0) + (int) ($codeB !== 0);
+        $this->assertSame(1, $okCount, "Expected exactly one demotion to succeed. A={$outA} B={$outB}");
+        $this->assertSame(1, $failCount, "Expected exactly one demotion to fail. A={$outA} B={$outB}");
+        $this->assertSame(1, (new UserRepository($pdo))->countActiveAdmins());
     }
 }

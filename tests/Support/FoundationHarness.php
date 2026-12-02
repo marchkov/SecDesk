@@ -56,8 +56,8 @@ final class FoundationHarness
                 'mariadb' => [
                     'host' => '127.0.0.1',
                     'port' => 3306,
-                    'database' => 'secdesk',
-                    'username' => 'secdesk',
+                    'database' => 'secdesk_test',
+                    'username' => 'secdesk_test',
                     'password' => '',
                     'charset' => 'utf8mb4',
                 ],
@@ -88,52 +88,22 @@ final class FoundationHarness
         string $adminUser = 'AdminUser',
         string $adminPass = 'CorrectHorseBatteryStaple1'
     ): ?array {
-        $host = getenv('SECDESK_MARIADB_HOST');
-        $database = getenv('SECDESK_MARIADB_DATABASE');
-        $username = getenv('SECDESK_MARIADB_USER');
-        if (!is_string($host) || $host === '' || !is_string($database) || $database === '' || !is_string($username) || $username === '') {
+        if (!DestructiveMariadb::isConfigured()) {
             return null;
         }
 
-        // Destructive cleanup is isolated to disposable test/CI database names only.
-        if (preg_match('/(test|ci|secdesk)/i', $database) !== 1) {
-            throw new \RuntimeException(
-                'Refusing MariaDB test cleanup: database name must contain test, ci, or secdesk.'
-            );
-        }
+        $mariadb = DestructiveMariadb::requireConfig();
+        DestructiveMariadb::resetFoundationTables();
 
-        $port = getenv('SECDESK_MARIADB_PORT');
-        $password = getenv('SECDESK_MARIADB_PASSWORD');
         $installer = $this->installer();
         $installer->generateSetupToken();
-
-        $factory = new ConnectionFactory();
-        $pdo = $factory->createMariadb([
-            'host' => $host,
-            'port' => is_string($port) && $port !== '' ? (int) $port : 3306,
-            'database' => $database,
-            'username' => $username,
-            'password' => $password === false ? '' : (string) $password,
-            'charset' => 'utf8mb4',
-        ]);
-        foreach (['login_attempts', 'audit_log', 'user_sessions', 'settings', 'users', 'schema_migrations'] as $table) {
-            $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
-        }
-
         $hasher = new PasswordHasher();
         $state = [
             'step' => 8,
             'database' => [
                 'driver' => 'mariadb',
                 'sqlite' => ['path' => $this->root . '/storage/database/unused.sqlite'],
-                'mariadb' => [
-                    'host' => $host,
-                    'port' => is_string($port) && $port !== '' ? (int) $port : 3306,
-                    'database' => $database,
-                    'username' => $username,
-                    'password' => $password === false ? '' : (string) $password,
-                    'charset' => 'utf8mb4',
-                ],
+                'mariadb' => $mariadb,
             ],
             'admin' => [
                 'username' => $adminUser,
@@ -150,7 +120,7 @@ final class FoundationHarness
         $installer->finalize($state);
         /** @var array<string, mixed> $config */
         $config = require $this->root . '/config/config.php';
-        $pdo = $factory->createFromConfig($config);
+        $pdo = (new ConnectionFactory())->createFromConfig($config);
         return ['installer' => $installer, 'pdo' => $pdo, 'config' => $config];
     }
 
@@ -170,7 +140,6 @@ final class FoundationHarness
         if (is_file($src . '/config/.htaccess')) {
             copy($src . '/config/.htaccess', $target . '/config/.htaccess');
         }
-        // Never copy a real config.php into the disposable harness root.
         foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public'] as $dir) {
             mkdir($target . '/' . $dir, 0770, true);
         }

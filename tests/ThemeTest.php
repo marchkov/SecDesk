@@ -91,31 +91,14 @@ final class ThemeTest extends TestCase
     #[Group('mariadb')]
     public function testMariadbMigrationInsertsDarkOnlyWhenThemeMissing(): void
     {
-        $host = getenv('SECDESK_MARIADB_HOST');
-        $database = getenv('SECDESK_MARIADB_DATABASE');
-        $username = getenv('SECDESK_MARIADB_USER');
-        if (!is_string($host) || $host === '' || !is_string($database) || $database === '' || !is_string($username) || $username === '') {
+        if (!\SecDesk\Tests\Support\DestructiveMariadb::isConfigured()) {
             if (getenv('GITHUB_ACTIONS') === 'true' || getenv('CI') === 'true' || getenv('SECDESK_REQUIRE_MARIADB') === '1') {
                 $this->fail('MariaDB must be configured in CI for theme migration tests.');
             }
             $this->markTestSkipped('MariaDB not configured.');
         }
 
-        $port = getenv('SECDESK_MARIADB_PORT');
-        $password = getenv('SECDESK_MARIADB_PASSWORD');
-        $factory = new ConnectionFactory();
-        $pdo = $factory->createMariadb([
-            'host' => $host,
-            'port' => is_string($port) && $port !== '' ? (int) $port : 3306,
-            'database' => $database,
-            'username' => $username,
-            'password' => $password === false ? '' : (string) $password,
-            'charset' => 'utf8mb4',
-        ]);
-        foreach (['login_attempts', 'audit_log', 'user_sessions', 'settings', 'users', 'schema_migrations'] as $table) {
-            $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
-        }
-
+        $pdo = \SecDesk\Tests\Support\DestructiveMariadb::resetFoundationTables();
         $manager = MigrationManager::fromProjectRoot(dirname(__DIR__));
         $manager->applyPending($pdo, 'mariadb');
         $settings = new SettingsRepository($pdo);

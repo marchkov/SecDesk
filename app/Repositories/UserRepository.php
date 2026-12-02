@@ -19,6 +19,11 @@ final class UserRepository
     {
     }
 
+    /**
+     * Canonical username key for uniqueness and authentication on both engines.
+     * Policy: trim + Unicode lowercase; diacritics are preserved (Novak ≠ Novák).
+     * MariaDB stores this column with utf8mb4_bin so collation cannot collapse accents.
+     */
     public static function normalizeUsername(string $username): string
     {
         return mb_strtolower(trim($username), 'UTF-8');
@@ -260,21 +265,31 @@ final class UserRepository
         ]);
     }
 
-    public function updatePreferences(int $id, ?string $theme, ?string $locale): void
+    public function setPreferredTheme(int $id, string $theme): void
     {
-        $theme = $theme !== null ? Theme::normalize($theme) : null;
-        if ($locale !== null && !in_array($locale, ['cs', 'en'], true)) {
+        $statement = $this->pdo->prepare(
+            'UPDATE users
+             SET preferred_theme = :preferred_theme, updated_at = :updated_at
+             WHERE id = :id'
+        );
+        $statement->execute([
+            'preferred_theme' => Theme::normalize($theme),
+            'updated_at' => Clock::nowUtcString(),
+            'id' => $id,
+        ]);
+    }
+
+    public function setPreferredLocale(int $id, string $locale): void
+    {
+        if (!in_array($locale, ['cs', 'en'], true)) {
             throw new \InvalidArgumentException('Invalid locale.');
         }
         $statement = $this->pdo->prepare(
             'UPDATE users
-             SET preferred_theme = :preferred_theme,
-                 preferred_locale = :preferred_locale,
-                 updated_at = :updated_at
+             SET preferred_locale = :preferred_locale, updated_at = :updated_at
              WHERE id = :id'
         );
         $statement->execute([
-            'preferred_theme' => $theme,
             'preferred_locale' => $locale,
             'updated_at' => Clock::nowUtcString(),
             'id' => $id,

@@ -239,12 +239,20 @@ final class InstallerService
             throw new RuntimeException('SQLite parent directory is not writable.');
         }
 
+        if (is_link($path) || is_link($parent)) {
+            throw new RuntimeException('SQLite database path must not be a symbolic link.');
+        }
+
         $resolvedParent = realpath($parent);
         if ($resolvedParent === false) {
             throw new RuntimeException('Unable to resolve SQLite parent directory.');
         }
         $resolvedParent = $this->normalizePath($resolvedParent);
         $candidate = $this->normalizePath($resolvedParent . '/' . basename($path));
+
+        if (is_file($candidate) && is_link($candidate)) {
+            throw new RuntimeException('SQLite database path must not be a symbolic link.');
+        }
 
         if (str_starts_with($candidate, $publicRoot . '/') || $candidate === $publicRoot) {
             throw new RuntimeException('SQLite database path must stay outside the public document root.');
@@ -258,6 +266,19 @@ final class InstallerService
         }
 
         return $candidate;
+    }
+
+    public function assertSecureTransportForSecrets(bool $https, bool $allowInsecureLocal): void
+    {
+        if ($https) {
+            return;
+        }
+        if ($allowInsecureLocal) {
+            return;
+        }
+        throw new RuntimeException(
+            'HTTPS is required to transmit setup credentials. Enable TLS or explicitly allow insecure local development.'
+        );
     }
 
     /**

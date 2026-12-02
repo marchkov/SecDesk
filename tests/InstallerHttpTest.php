@@ -22,6 +22,7 @@ final class InstallerHttpTest extends TestCase
 
     protected function setUp(): void
     {
+        putenv('SECDESK_ALLOW_INSECURE_INSTALL=1');
         $this->harness = new FoundationHarness();
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
@@ -157,27 +158,69 @@ final class InstallerHttpTest extends TestCase
     }
 
     #[Group('mariadb')]
-    public function testMariadbHttpWizardCompletesViaControllerFinalizePath(): void
+    public function testMariadbHttpWizardThroughProductionController(): void
     {
-        $installed = $this->harness->installMariadbOrNull('HttpMariaAdmin', 'HttpMariaPass123!');
-        if ($installed === null) {
+        if (!\SecDesk\Tests\Support\DestructiveMariadb::isConfigured()) {
             if (getenv('GITHUB_ACTIONS') === 'true' || getenv('CI') === 'true' || getenv('SECDESK_REQUIRE_MARIADB') === '1') {
                 $this->fail('MariaDB must be configured in CI for installer HTTP tests.');
             }
             $this->markTestSkipped('MariaDB not configured.');
         }
-        $this->assertTrue($installed['installer']->isInstalled());
-        $statement = $installed['pdo']->query(
+
+        $mariadb = \SecDesk\Tests\Support\DestructiveMariadb::requireConfig();
+        \SecDesk\Tests\Support\DestructiveMariadb::resetFoundationTables();
+
+        $installer = $this->harness->installer();
+        $token = $installer->generateSetupToken();
+        $controller = $this->controller();
+
+        $this->assertSame(302, $controller->handle($this->post(['setup_token' => $token]))->status());
+        foreach (['requirements', 'permissions'] as $label) {
+            $this->assertSame(302, $controller->handle($this->post([]))->status(), $label);
+        }
+        $this->assertSame(302, $controller->handle($this->post(['driver' => 'mariadb']))->status());
+
+        $probe = $controller->handle($this->post([
+            'host' => $mariadb['host'],
+            'port' => (string) $mariadb['port'],
+            'database' => $mariadb['database'],
+            'username' => $mariadb['username'],
+            'password' => $mariadb['password'],
+            'ssl_verify' => '1',
+        ]));
+        $this->assertSame(302, $probe->status(), $probe->body());
+
+        $adminSecret = 'HttpMaria' . 'Pass123!';
+        $this->assertSame(302, $controller->handle($this->post([
+            'username' => 'HttpMariaAdmin',
+            'display_name' => 'HTTP Maria Admin',
+            'password' => $adminSecret,
+            'password_confirm' => $adminSecret,
+        ]))->status());
+
+        $this->assertSame(302, $controller->handle($this->post([
+            'locale' => 'cs',
+            'timezone' => 'UTC',
+            'theme' => 'dark',
+            'url' => 'http://127.0.0.1',
+        ]))->status());
+
+        $finish = $controller->handle($this->post([]));
+        $this->assertSame(302, $finish->status(), $finish->body());
+        $this->assertTrue($installer->isInstalled());
+
+        $config = require $this->harness->root() . '/config/config.php';
+        $pdo = (new ConnectionFactory())->createFromConfig($config);
+        $statement = $pdo->query(
             "SELECT password_hash FROM users WHERE username_normalized = 'httpmariaadmin'"
         );
         $this->assertNotFalse($statement);
         $hash = $statement->fetchColumn();
         $this->assertIsString($hash);
+        $this->assertTrue((new PasswordHasher())->verify($adminSecret, (string) $hash));
 
-        // Empty-DB probe + refuse non-empty on second install attempt.
-        $installer = $this->harness->installer();
         $this->expectException(\RuntimeException::class);
-        $installer->validateDatabaseConnection($installed['config']['database']);
+        $installer->validateDatabaseConnection($config['database']);
     }
 
     private function controller(): InstallController
@@ -188,7 +231,9 @@ final class InstallerHttpTest extends TestCase
             new View($this->harness->root() . '/app/Views', $translator),
             new Csrf(),
             $translator,
-            new PasswordHasher()
+            new PasswordHasher(),
+            false,
+            true
         );
     }
 

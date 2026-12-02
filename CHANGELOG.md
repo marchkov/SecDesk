@@ -3,10 +3,11 @@
 
 ### Fixed
 - Foundation review (PR #2): installer SQLite probe no longer creates the target DB; session-bound installer state; hashed admin passwords; stable flock; atomic last-admin protection; HTTPS fail-closed with explicit trusted proxies; portable login-attempt PDO placeholders; body-only secrets/CSRF; hashed session IDs; per-user theme preferences; migration checksum verification.
+- Final review: destructive MariaDB tests require disposable `secdesk_test`/`secdesk_ci` DB + dedicated user + explicit opt-in; per-user locale switcher; independent theme/locale updates; authenticated `theme-boot` lock; username `utf8mb4_bin` parity; HTTPS-required setup secrets unless explicitly allowed; session `user_id` ownership; SQLite symlink rejection.
 
 ### Changed
 - Default application theme is now Dark (Bootstrap 5.3 `data-bs-theme`), including installer and login.
-- Theme switcher available before and after login; cookie persistence for visitors; per-user preference columns for authenticated users; administrator defaults remain in settings.
+- Theme and language switchers available before and after login; per-user preferences; administrator defaults remain in settings.
 - Reduced custom CSS to neutral Bootstrap-based styling (no gradient backgrounds).
 - Production HTTPS/session Secure cookies fail closed (no silent downgrade).
 
@@ -15,6 +16,7 @@
 - Paired SQLite/MariaDB foundation migrations, MigrationManager, dialect adapters, MariaDB TLS/DSN validation.
 - Migration `002_default_dark_theme` (insert-if-missing; preserves explicit preferences).
 - Migration `003_user_preferences` (`preferred_theme` / `preferred_locale`).
+- Migration `004_username_binary_parity` (MariaDB `utf8mb4_bin` for `username_normalized`).
 - Czech/English localization and light/dark themes with persistent preferences.
 - Docs: `docs/installation.md`, `docs/authentication.md`, `docs/deployment.md`.
 

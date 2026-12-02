@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
+use SecDesk\Support\Locale;
 use SecDesk\Support\Theme;
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
 $theme = Theme::normalize(isset($theme) ? (string) $theme : null);
-$locale = $locale ?? 'cs';
+$locale = Locale::normalize(isset($locale) ? (string) $locale : null);
 ?>
 <!DOCTYPE html>
 <html lang="<?= $e($locale) ?>" data-bs-theme="<?= $e($theme) ?>">
@@ -21,7 +22,8 @@ $locale = $locale ?? 'cs';
 </head>
 <body>
 <header class="sd-shell pb-0">
-    <div class="d-flex justify-content-end">
+    <div class="d-flex justify-content-end gap-2">
+        <?php require __DIR__ . '/../partials/locale-switcher.php'; ?>
         <?php require __DIR__ . '/../partials/theme-switcher.php'; ?>
     </div>
 </header>

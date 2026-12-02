@@ -20,6 +20,7 @@ use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
 use SecDesk\Controllers\InstallController;
 use SecDesk\Controllers\ProfileController;
+use SecDesk\Controllers\LocaleController;
 use SecDesk\Controllers\ThemeController;
 use SecDesk\Database\ConnectionFactory;
 use SecDesk\Database\MigrationManager;
@@ -37,6 +38,7 @@ use SecDesk\Services\Translator;
 use SecDesk\Services\View;
 use SecDesk\Support\Escaper;
 use SecDesk\Support\Https;
+use SecDesk\Support\Locale;
 use SecDesk\Support\Theme;
 use Throwable;
 
@@ -136,7 +138,11 @@ final class Application
             );
         }
 
-        $locale = (string) ($_SESSION['locale'] ?? $this->config['app']['locale'] ?? 'cs');
+        $locale = Locale::normalize(
+            isset($_SESSION['locale']) ? (string) $_SESSION['locale'] : (
+                isset($this->config['app']['locale']) ? (string) $this->config['app']['locale'] : null
+            )
+        );
         $this->translator = Translator::load($this->root, $locale);
         $this->view = new View($this->root . '/app/Views', $this->translator);
         $this->csrf = new Csrf((string) ($this->config['security']['csrf_token_key'] ?? '_csrf'));
@@ -149,6 +155,8 @@ final class Application
         );
 
         $dbTheme = null;
+        $userTheme = null;
+        $userLocale = null;
         if ($this->installed) {
             $this->pdo = (new ConnectionFactory())->createFromConfig($this->config);
             $this->users = new UserRepository($this->pdo);
@@ -169,7 +177,6 @@ final class Application
             $this->auth->refreshFromSession($request);
             $this->gate = new Gate();
 
-            $userTheme = null;
             if ($this->auth->check()) {
                 $user = $this->auth->user();
                 $userTheme = is_array($user) && isset($user['preferred_theme']) && is_string($user['preferred_theme'])
@@ -178,20 +185,14 @@ final class Application
                 $userLocale = is_array($user) && isset($user['preferred_locale']) && is_string($user['preferred_locale'])
                     && $user['preferred_locale'] !== ''
                     ? $user['preferred_locale'] : null;
-                $dbLocale = $userLocale ?: $this->settings->get('app.locale');
                 $dbTheme = $this->settings->get('app.theme');
-                if (is_string($dbLocale) && $dbLocale !== '') {
-                    $_SESSION['locale'] = $dbLocale;
-                    $this->translator = Translator::load($this->root, $dbLocale);
-                    $this->view = new View($this->root . '/app/Views', $this->translator);
-                }
             } else {
                 $dbTheme = $this->settings->get('app.theme');
             }
         }
 
         // Authenticated explicit preferences take precedence over anonymous cookies after login.
-        if (isset($userTheme) && is_string($userTheme) && $userTheme !== '') {
+        if ($userTheme !== null) {
             $this->theme = Theme::normalize($userTheme);
         } else {
             $this->theme = Theme::resolve(
@@ -202,7 +203,20 @@ final class Application
             );
         }
         $_SESSION['theme'] = $this->theme;
-        $_SESSION['locale'] = $_SESSION['locale'] ?? $locale;
+
+        if ($userLocale !== null) {
+            $locale = Locale::normalize($userLocale);
+        } elseif (Locale::isValid($request->cookie(Locale::COOKIE))) {
+            $locale = Locale::normalize($request->cookie(Locale::COOKIE));
+        } elseif ($this->installed && $this->settings !== null) {
+            $adminLocale = $this->settings->get('app.locale');
+            if (is_string($adminLocale) && Locale::isValid($adminLocale)) {
+                $locale = Locale::normalize($adminLocale);
+            }
+        }
+        $_SESSION['locale'] = $locale;
+        $this->translator = Translator::load($this->root, $locale);
+        $this->view = new View($this->root . '/app/Views', $this->translator);
     }
 
     private function dispatch(Request $request): Response
@@ -214,21 +228,35 @@ final class Application
             $this->users,
             $this->https
         );
+        $localeController = new LocaleController(
+            $this->csrf(),
+            $this->auth,
+            $this->users,
+            $this->https
+        );
 
         if ($request->method() === 'POST' && $path === '/preferences/theme') {
             return $themeController->update($request);
+        }
+        if ($request->method() === 'POST' && $path === '/preferences/locale') {
+            return $localeController->update($request);
         }
 
         if (!$this->installed) {
             if (!str_starts_with($path, '/install')) {
                 return Response::redirect('/install');
             }
+            $security = is_array($this->config['security'] ?? null) ? $this->config['security'] : [];
+            $allowInsecureInstall = (bool) ($security['allow_insecure_install'] ?? false)
+                || getenv('SECDESK_ALLOW_INSECURE_INSTALL') === '1';
             return (new InstallController(
                 $this->installer(),
                 $this->view(),
                 $this->csrf(),
                 $this->translator(),
-                $this->hasher
+                $this->hasher,
+                $this->https,
+                $allowInsecureInstall
             ))->handle($request);
         }
 
