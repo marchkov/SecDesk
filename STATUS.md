@@ -20,13 +20,14 @@ Implemented (pending CI/PR review):
 - Signing via `bin/sign-release-bundle.php`; packaging workflow verifies signed bundles with ephemeral CI keys
 - Docs: `docs/updater.md` + architecture/security/requirements/database/upgrade updates
 
-### Verified locally
-- Full suite run on Windows PHP without `ext-sodium`: non-crypto updater tests pass; signed-bundle tests skipped pending CI sodium
-- Remaining gates recorded after push
+### Verified
+- Local (Windows, no sodium): non-crypto updater tests pass; signed tests skipped
+- CI HEAD `c1c042f`: Quality https://github.com/marchkov/SecDesk/actions/runs/46935621434 (PHP 8.4 + 8.5)
+- Package workflow: https://github.com/marchkov/SecDesk/actions/runs/46935621351
 
 ### Not done
 - Merge / publish (await technical review)
 - 0.2.0 Nessus Import
 
 ## Next
-PR technical review; CI on PHP 8.4/8.5 with sodium. Do not start Nessus Import.
+Technical review of https://github.com/marchkov/SecDesk/pull/4. Do not start Nessus Import.
