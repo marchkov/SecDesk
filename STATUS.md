@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: final updater stabilization (review 6158870726) — backup coverage, `resources/` inventory, containment-before-mutate, supplementary groups/ACL, front-controller maintenance test, MariaDB updater gated, disposable SQLite UAT fixtures. **Feature scope frozen.**
+Latest focus: final updater stabilization (review 6158870726) on HEAD `f02554eb33aa7b063f813b50f01a788f4c87ae5a` — backup coverage, `resources/` inventory, containment-before-mutate, supplementary groups/ACL, front-controller maintenance test, MariaDB updater gated, disposable SQLite UAT fixtures. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
