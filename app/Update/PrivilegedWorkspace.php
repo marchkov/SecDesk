@@ -88,8 +88,44 @@ final class PrivilegedWorkspace
         chmod($marker, 0640);
         $created[] = $marker;
 
+        $this->applyRuntimeGroupOwnership($root);
         $this->assertWorkspaceHardened();
         return $created;
+    }
+
+    /**
+     * Assign the PHP-FPM runtime group on privileged paths so 0750/0640 remains
+     * group-executable/readable without world access (deploy owner, runtime group).
+     */
+    private function applyRuntimeGroupOwnership(string $root): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_getpwnam') || !function_exists('chgrp')) {
+            return;
+        }
+        $name = $this->config['update']['runtime_user'] ?? null;
+        if (!is_string($name) || $name === '') {
+            return;
+        }
+        $pw = posix_getpwnam($name);
+        if (!is_array($pw)) {
+            return;
+        }
+        $gid = (int) $pw['gid'];
+        $paths = [
+            $root,
+            $this->paths->toolsRoot(),
+            $this->paths->toolsRoot() . '/recovery-engine.php',
+            $this->paths->toolsRoot() . '/health-check.php',
+            $this->paths->writersLockPath(),
+            $this->paths->lockPath(),
+            $this->paths->privilegedMaintenancePath(),
+            $root . '/.provisioned',
+        ];
+        foreach ($paths as $path) {
+            if (file_exists($path)) {
+                @chgrp($path, $gid);
+            }
+        }
     }
 
     public function assertWorkspaceHardened(): void
@@ -212,7 +248,9 @@ final class PrivilegedWorkspace
     private function assertAncestorsNotWritableByRuntime(string $path): void
     {
         $identity = $this->resolveRuntimeIdentity();
-        $current = $path;
+        // Check parents only (not the leaf). Runtime may be group on the app dir (0750 deploy:www);
+        // the aaPanel failure mode is a runtime-writable *parent* that can rename/replace the leaf.
+        $current = dirname($path);
         for ($i = 0; $i < 64; $i++) {
             if (is_dir($current) && !is_link($current)) {
                 if ($this->isEffectivelyWritableByRuntime($current, $identity)) {

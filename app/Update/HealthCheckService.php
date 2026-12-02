@@ -93,7 +93,20 @@ final class HealthCheckService
                 return $phpArgs;
             }
         }
-        // Switch to runtime identity without password (deploy sudoers must allow).
-        return array_merge(['sudo', '-n', '-u', $runtimeUser, '--'], $phpArgs);
+        // Switch to runtime identity without password (deploy sudoers must allow `php`).
+        // Use PATH `php` so CI/setup-php minor binaries (php8.4/php8.5) are not hard-coded.
+        return [
+            'sudo',
+            '-n',
+            '-u',
+            $runtimeUser,
+            '--',
+            'php',
+            $script,
+            $this->projectRoot,
+            $expectedVersion,
+            (string) $expectedSchemaVersion,
+            $runtimeUser,
+        ];
     }
 }

@@ -65,7 +65,7 @@ jobs:
           echo 'runner ALL=(secdesk-deploy,secdesk-www) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
           sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
           # Allow deploy to run health checks as runtime without password.
-          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
+          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
           sudo chmod 440 /etc/sudoers.d/secdesk-deploy-runtime
 
       - name: PSR-12 coding standard

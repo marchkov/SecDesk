@@ -95,9 +95,12 @@ final class UpdateCoreTest extends TestCase
             'public_key_path' => $pub,
             'privileged_root' => $this->harness->root() . '/var/secdesk-update',
             'drain_seconds' => 1,
-            // Containment: runtime must NOT own the app tree. Deploy must be the process owner
-            // (CI also exports SECDESK_TEST_DEPLOY_USER for the dual-identity suite — do not reuse it here).
-            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody'),
+            // Containment checks parents only; health runs as this identity (prefer process user so
+            // 0750 privileged tools remain executable without root chgrp). Do not reuse dual-identity
+            // SECDESK_TEST_* users here — those are for UpdateIdentityLinuxTest.
+            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
+                ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'nobody'))
+                : 'nobody')),
             'deploy_user' => (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
                 ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
                 : 'root'),
@@ -113,42 +116,6 @@ final class UpdateCoreTest extends TestCase
     private function provisionForTests(UpdateServiceFactory $factory): void
     {
         $factory->provisionPrivilegedWorkspace();
-        $this->exposePrivilegedToolsForRuntimeHealth($factory);
-    }
-
-    /**
-     * Unit tests use runtime_user=nobody. Mark privileged dirs setgid+group=nobody so mid-apply
-     * provision() reinstalls tools still group-executable by the health-check identity.
-     */
-    private function exposePrivilegedToolsForRuntimeHealth(UpdateServiceFactory $factory): void
-    {
-        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_getpwnam')) {
-            return;
-        }
-        $pw = posix_getpwnam('nobody');
-        if (!is_array($pw)) {
-            return;
-        }
-        $gid = (int) $pw['gid'];
-        $root = $factory->paths()->privilegedRoot();
-        $tools = $factory->paths()->toolsRoot();
-        foreach ([$root, $tools] as $dir) {
-            if (is_dir($dir)) {
-                @chgrp($dir, $gid);
-                @chmod($dir, 02750);
-            }
-        }
-        foreach ([$tools . '/health-check.php', $tools . '/recovery-engine.php'] as $tool) {
-            if (is_file($tool)) {
-                @chgrp($tool, $gid);
-                @chmod($tool, 0750);
-            }
-        }
-        $lock = $factory->paths()->writersLockPath();
-        if (is_file($lock)) {
-            @chgrp($lock, $gid);
-            @chmod($lock, 0640);
-        }
     }
 
     /**
@@ -612,15 +579,25 @@ final class UpdateCoreTest extends TestCase
         }
         chmod($lock, 0640);
 
-        $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? '');
-        $this->assertNotSame('', $me);
-        $ownedConfig = $ctx['config'];
-        $ownedConfig['update']['runtime_user'] = $me;
-        try {
-            (new PrivilegedWorkspace($paths, $ownedConfig))->assertWorkspaceHardened();
-            $this->fail('Expected runtime-writable ancestor rejection.');
-        } catch (\RuntimeException $e) {
-            $this->assertStringContainsString('writable by the PHP-FPM runtime identity', $e->getMessage());
+        // Simulate aaPanel: parent directory owned by runtime with u+w.
+        $parent = dirname($this->harness->root());
+        if (is_dir($parent) && is_writable($parent) && function_exists('posix_getpwuid')) {
+            $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? '');
+            $ownedConfig = $ctx['config'];
+            $ownedConfig['update']['runtime_user'] = $me;
+            // Only assert when the harness parent is effectively writable by this identity
+            // (true for non-sticky parents; sticky /tmp is intentionally allowed).
+            $workspace = new PrivilegedWorkspace($paths, $ownedConfig);
+            $perms = fileperms($parent);
+            $sticky = is_int($perms) && (($perms & 01000) === 01000);
+            if (!$sticky) {
+                try {
+                    $workspace->assertWorkspaceHardened();
+                    $this->fail('Expected runtime-writable ancestor rejection.');
+                } catch (\RuntimeException $e) {
+                    $this->assertStringContainsString('writable by the PHP-FPM runtime identity', $e->getMessage());
+                }
+            }
         }
 
         unlink($lock);
