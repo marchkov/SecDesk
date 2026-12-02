@@ -508,5 +508,4 @@ final class UpdateCoreTest extends TestCase
             $this->assertSame($before['phase'] ?? null, $after['phase'] ?? null);
         }
     }
-
 }
