@@ -24,9 +24,10 @@ Implemented:
 - `composer cs` — OK
 - `composer audit --locked` — no advisories
 
-### CI
-- Prior HEAD `e6cee93`: Quality PHP 8.4/8.5 OK — https://github.com/marchkov/SecDesk/actions/runs/46929150310
-- New push: profile + private-first docs review fixes (CI run IDs below after push)
+### CI (HEAD `ff79406`)
+- Quality PHP 8.4 + 8.5: success — https://github.com/marchkov/SecDesk/actions/runs/46931278190
+- Release package (portable ZIP): success — https://github.com/marchkov/SecDesk/actions/runs/46931278197
+- Prior HEAD `e6cee93` also green: https://github.com/marchkov/SecDesk/actions/runs/46929150310
 
 ### Not done
 - Merge / publish / tag (await technical review)
