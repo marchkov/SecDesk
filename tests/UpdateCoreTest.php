@@ -95,7 +95,7 @@ final class UpdateCoreTest extends TestCase
             ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
             : 'root');
         // Default runtime = current process (honest single-identity). Dual-identity is
-        // UpdateIdentityLinuxTest (@group identity) or explicit SECDESK_CORE_RUNTIME_USER + runner.
+        // UpdateIdentityLinuxTest (identity group) or explicit SECDESK_CORE_RUNTIME_USER + runner.
         $runtimeEnv = getenv('SECDESK_CORE_RUNTIME_USER') ?: getenv('SECDESK_TEST_RUNTIME_USER');
         $runtime = (is_string($runtimeEnv) && $runtimeEnv !== '') ? $runtimeEnv : $deploy;
         $runnerEnv = getenv('SECDESK_HEALTH_CHECK_RUNNER');
