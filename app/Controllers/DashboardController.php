@@ -31,7 +31,7 @@ final class DashboardController
 
         return Response::html($this->view->render('dashboard/index', [
             'authUser' => $user,
-            'theme' => $_SESSION['theme'] ?? 'light',
+            'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $_SESSION['locale'] ?? 'cs',
             'csrf' => $_SESSION['_csrf'] ?? '',
             'title' => 'Dashboard',

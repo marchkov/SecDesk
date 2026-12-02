@@ -111,6 +111,7 @@ final class FoundationAuthTest extends TestCase
         $this->assertTrue($duplicateFailed, 'Duplicate username must be rejected on both engines.');
 
         $this->assertSame('cs', $settings->get('app.locale'));
+        $this->assertSame('dark', $settings->get('app.theme'));
     }
 
     #[Group('sqlite')]

@@ -1,31 +1,29 @@
 # Current status
 Date: 2026-12-02
-Current phase: 0.1.0 Foundation (`0.1.0-alpha.1`) — implementation on `feature/installer-auth-foundation` pending technical review and owner testing.
-Branch/PR: to be linked after push.
+Current phase: 0.1.0 Foundation (`0.1.0-alpha.1`) on `feature/installer-auth-foundation` (PR https://github.com/marchkov/SecDesk/pull/2).
+Latest focus: default Dark theme via Bootstrap 5.3 color modes.
 
 ## Phase 0
-Accepted. Merge commit on `main` includes PR #1 (`82a2864` + acceptance). CI evidence: https://github.com/marchkov/SecDesk/actions/runs/46898851353
+Accepted and merged (PR #1). CI evidence: https://github.com/marchkov/SecDesk/actions/runs/46898851353
 
-## Implemented (0.1.0-alpha.1 branch)
-- Paired SQLite/MariaDB migrations + MigrationManager + dialect adapters + ConnectionFactory TLS/DSN validation.
-- Multi-step installer with setup token, concurrency lock, non-empty DB refusal, atomic config write, post-install lock.
-- Local auth (Argon2id/default), sessions, CSRF, rate limiting, idle/absolute timeouts, session revocation.
-- RBAC Admin/Technician/Viewer with server-side Gate; Administration Users/Settings/Database/Audit; profile password change.
-- Bootstrap 5 local assets, cs/en i18n, light/dark themes, empty Dashboard with explicit no-scan disclaimer.
-- Automated Foundation tests (SQLite local; MariaDB required in CI).
+## Implemented
+- Foundation installer/auth/RBAC/migrations/i18n as previously delivered.
+- Default theme Dark for new installs and visitors without preference.
+- Theme switcher on installer/login/app; cookie + DB persistence; anti-flash boot script.
+- Migration `002_default_dark_theme` insert-if-missing on SQLite and MariaDB.
 
 ## Not accepted yet
 0.1.0 checkbox remains unchecked until technical review + owner testing.
 
-## Out of scope (not started)
+## Out of scope
 Nessus import, vulnerability management, Wazuh, portable DB wizard.
 
-## Verified locally
-- `composer validate --strict` OK
-- `composer test` OK (18 tests, 99 assertions, 2 skipped: MariaDB unset)
-- `composer phpstan` OK (level 8)
-- `composer cs` OK
-- `composer audit --locked` OK (no advisories)
+## Verified locally (default dark theme)
+- `composer validate --strict` — OK
+- `composer test` — 23 tests, 112 assertions; 3 skipped (MariaDB not configured locally)
+- `composer phpstan` — OK (0 errors)
+- `composer cs` — OK (50 files)
+- `composer audit --locked` — no advisories
 
 ## Next
-Technical review of Foundation PR. Manual UAT of installer/login/themes. Do not start 0.2.0.
+Technical review of PR #2. Do not start 0.2.0.

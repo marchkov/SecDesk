@@ -1,24 +1,5 @@
-:root {
-  --sd-bg: #f4f6f8;
-  --sd-surface: #ffffff;
-  --sd-text: #1f2933;
-  --sd-accent: #0f6a5a;
-  --sd-border: #d9e2ec;
-  --sd-warning: #8a6d3b;
-}
-
-html[data-theme="dark"] {
-  --sd-bg: #111827;
-  --sd-surface: #1f2937;
-  --sd-text: #e5e7eb;
-  --sd-accent: #34d399;
-  --sd-border: #374151;
-  --sd-warning: #fbbf24;
-}
-
+/* Minimal layout helpers on top of Bootstrap 5.3 color modes (data-bs-theme). */
 body {
-  background: linear-gradient(180deg, var(--sd-bg), color-mix(in srgb, var(--sd-bg) 85%, var(--sd-accent)));
-  color: var(--sd-text);
   min-height: 100vh;
 }
 
@@ -29,33 +10,10 @@ body {
 }
 
 .sd-card {
-  background: var(--sd-surface);
-  border: 1px solid var(--sd-border);
-  border-radius: 0.75rem;
+  background-color: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
   padding: 1.25rem;
-  box-shadow: none;
-}
-
-.navbar {
-  background: var(--sd-surface) !important;
-  border-bottom: 1px solid var(--sd-border);
-}
-
-.navbar-brand {
-  font-weight: 700;
-  color: var(--sd-accent) !important;
-  letter-spacing: 0.02em;
-}
-
-.btn-primary {
-  background-color: var(--sd-accent);
-  border-color: var(--sd-accent);
-}
-
-.sd-callout {
-  border-left: 4px solid var(--sd-warning);
-  padding: 0.75rem 1rem;
-  background: color-mix(in srgb, var(--sd-warning) 12%, var(--sd-surface));
 }
 
 .sd-auth {
@@ -63,6 +21,16 @@ body {
   margin: 4rem auto;
 }
 
-.table {
-  color: var(--sd-text);
+.sd-callout {
+  border-left: 4px solid var(--bs-warning);
+  padding: 0.75rem 1rem;
+  background-color: rgba(var(--bs-warning-rgb), 0.12);
+}
+
+.navbar-brand {
+  font-weight: 700;
+}
+
+.sd-theme-switch {
+  min-width: 7rem;
 }

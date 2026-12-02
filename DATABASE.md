@@ -1,7 +1,9 @@
 # Database design
 SQLite default, MariaDB first-class. PDO repositories; common SQL where possible and explicit dialect adapters for identity, upserts, DDL, pagination/collation differences. Separate migrations with common logical version. UTC timestamps, UTF-8/utf8mb4, explicit booleans, validated string enums; avoid vendor-only JSON queries. SQLite local filesystem, WAL, foreign_keys ON, busy_timeout, synchronous FULL, safe backup; MariaDB InnoDB and foreign keys.
-## Schema version 1 (foundation)
-Implemented tables: `schema_migrations`, `users`, `user_sessions`, `settings`, `audit_log`, `login_attempts`.
+## Schema versions
+- **1 `foundation`**: `schema_migrations`, `users`, `user_sessions`, `settings`, `audit_log`, `login_attempts`.
+- **2 `default_dark_theme`**: insert-if-missing `settings.app.theme=dark` (does not overwrite explicit light/dark values).
+
 Username uniqueness uses `username_normalized` (lowercased UTF-8) on both engines for equivalent comparison. Users are deactivated, not physically deleted, to preserve audit identity.
 ## Logical model (later milestones)
 networks, assets, asset_identities, asset_addresses, groups/tags and joins, sources, source_connections, sync_runs, campaigns, scans, scan_hosts, plugins/plugin_versions, vulnerabilities, vulnerability_references, findings, observations, finding_sources/correlation links, tasks and joins, software_inventory, attachments.

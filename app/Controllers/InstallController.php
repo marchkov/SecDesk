@@ -10,6 +10,7 @@ use SecDesk\Http\Response;
 use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
+use SecDesk\Support\Theme;
 use Throwable;
 
 final class InstallController
@@ -165,8 +166,7 @@ final class InstallController
                     'locale' => in_array($request->string('locale', 'cs'), ['cs', 'en'], true)
                         ? $request->string('locale', 'cs') : 'cs',
                     'timezone' => $request->string('timezone', 'UTC') ?: 'UTC',
-                    'theme' => in_array($request->string('theme', 'light'), ['light', 'dark'], true)
-                        ? $request->string('theme', 'light') : 'light',
+                    'theme' => Theme::normalize($request->string('theme', Theme::DEFAULT)),
                     'url' => $request->string('url', ''),
                 ];
                 $state['step'] = 8;
@@ -197,7 +197,7 @@ final class InstallController
             'requirements' => $this->installer->phpRequirementChecks(),
             'permissions' => $this->installer->permissionChecks(),
             'authUser' => null,
-            'theme' => 'light',
+            'theme' => Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
             'title' => $this->translator->get('install.title'),
         ], 'layouts/install'));

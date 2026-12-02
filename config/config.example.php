@@ -17,7 +17,7 @@ return [
         'url' => 'https://secdesk.example.local',
         'timezone' => 'UTC',
         'locale' => 'cs',
-        'theme' => 'light',
+        'theme' => 'dark',
         'version' => '0.1.0-alpha.1',
     ],
 

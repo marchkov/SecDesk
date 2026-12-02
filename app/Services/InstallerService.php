@@ -251,7 +251,7 @@ final class InstallerService
         $settings = new SettingsRepository($pdo);
         $settings->set('app.locale', (string) ($app['locale'] ?? 'cs'));
         $settings->set('app.timezone', (string) ($app['timezone'] ?? 'UTC'));
-        $settings->set('app.theme', (string) ($app['theme'] ?? 'light'));
+        $settings->set('app.theme', (string) ($app['theme'] ?? 'dark'));
         $settings->set('app.installed_at', Clock::nowUtcString());
 
         $config = $this->buildConfig($database, $app);
@@ -301,7 +301,7 @@ final class InstallerService
         $example['app']['url'] = $url;
         $example['app']['locale'] = (string) ($app['locale'] ?? 'cs');
         $example['app']['timezone'] = (string) ($app['timezone'] ?? 'UTC');
-        $example['app']['theme'] = (string) ($app['theme'] ?? 'light');
+        $example['app']['theme'] = (string) ($app['theme'] ?? 'dark');
         $example['app']['version'] = '0.1.0-alpha.1';
         $example['database'] = $database;
         $example['security']['cookie_secure'] = $https;

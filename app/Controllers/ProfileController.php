@@ -41,7 +41,7 @@ final class ProfileController
             'flash' => $flash,
             'error' => $error,
             'authUser' => $user,
-            'theme' => $_SESSION['theme'] ?? 'light',
+            'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
             'csrf' => $this->csrf->token(),
             'title' => $this->translator->get('profile.title'),

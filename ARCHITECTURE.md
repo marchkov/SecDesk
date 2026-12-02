@@ -8,6 +8,6 @@ PSR-4 autoload (`SecDesk\` → `app/`), PDO + dialect/migration classes. SQL sta
 ## Installer
 Token-gated multi-step wizard writes `config/config.php` atomically, migrates schema, creates first admin, then locks via `storage/install/installed.lock`.
 ## UI
-Bootstrap 5 + vanilla JS, local assets only, cs/en dictionaries, light/dark themes. Dashboard explicitly states that empty/no-scan is not a security proof.
+Bootstrap 5.3 color modes (`data-bs-theme`) + vanilla JS, local assets only, cs/en dictionaries. Dark is the default theme; light remains selectable. Preferences persist via cookie (pre-login) and `settings.app.theme` (authenticated). Dashboard explicitly states that empty/no-scan is not a security proof.
 ## Integrations
 Source adapters remain future work (Nessus first, Wazuh later). Preserve provenance and avoid automatic merges on IP/CVE alone.

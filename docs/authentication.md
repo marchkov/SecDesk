@@ -25,6 +25,16 @@
 - DB-backed `user_sessions` for revocation
 - Password reset, deactivate, or security-relevant role change revokes sessions
 
+## Themes
+
+- Bootstrap 5.3 color modes via `data-bs-theme`
+- Default theme is **dark** for new installs, new users and visitors without a preference
+- Theme switcher is available on installer, login and authenticated pages
+- Pre-login preference is stored in the `secdesk_theme` cookie
+- Authenticated preference is stored in `settings.app.theme`
+- Resolution order: cookie → session → database → config → dark
+- Existing explicit preferences are preserved (migration `002_default_dark_theme` uses insert-if-missing)
+
 ## RBAC
 
 Roles: `admin`, `technician`, `viewer`.

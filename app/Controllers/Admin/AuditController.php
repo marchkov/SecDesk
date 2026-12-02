@@ -36,7 +36,7 @@ final class AuditController
         return Response::html($this->view->render('admin/audit', [
             'entries' => $this->audit->latest(200),
             'authUser' => $user,
-            'theme' => $_SESSION['theme'] ?? 'light',
+            'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
             'csrf' => $_SESSION['_csrf'] ?? '',
             'title' => $this->translator->get('audit.title'),

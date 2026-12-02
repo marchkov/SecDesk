@@ -30,7 +30,7 @@ final class AuthController
             'csrf' => $this->csrf->token(),
             'error' => null,
             'authUser' => null,
-            'theme' => $_SESSION['theme'] ?? 'light',
+            'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
             'title' => $this->translator->get('auth.login_title'),
         ], 'layouts/auth'));
@@ -43,7 +43,7 @@ final class AuthController
                 'csrf' => $this->csrf->token(),
                 'error' => $this->translator->get('csrf.invalid'),
                 'authUser' => null,
-                'theme' => $_SESSION['theme'] ?? 'light',
+                'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
                 'locale' => $this->translator->locale(),
                 'title' => $this->translator->get('auth.login_title'),
             ], 'layouts/auth'), 400);
@@ -55,7 +55,7 @@ final class AuthController
                 'csrf' => $this->csrf->token(),
                 'error' => $this->translator->get('auth.failed'),
                 'authUser' => null,
-                'theme' => $_SESSION['theme'] ?? 'light',
+                'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
                 'locale' => $this->translator->locale(),
                 'title' => $this->translator->get('auth.login_title'),
             ], 'layouts/auth'), 401);

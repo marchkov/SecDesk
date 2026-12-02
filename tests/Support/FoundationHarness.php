@@ -69,7 +69,7 @@ final class FoundationHarness
             'app' => [
                 'locale' => 'cs',
                 'timezone' => 'UTC',
-                'theme' => 'light',
+                'theme' => 'dark',
                 'url' => 'http://127.0.0.1',
             ],
         ];

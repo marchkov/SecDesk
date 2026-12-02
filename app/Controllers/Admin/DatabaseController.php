@@ -45,7 +45,7 @@ final class DatabaseController
             'version' => $this->migrations->currentVersion($this->pdo),
             'applied' => $this->migrations->listApplied($this->pdo),
             'authUser' => $user,
-            'theme' => $_SESSION['theme'] ?? 'light',
+            'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
             'csrf' => $_SESSION['_csrf'] ?? '',
             'title' => $this->translator->get('database.title'),

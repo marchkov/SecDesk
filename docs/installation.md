@@ -25,7 +25,7 @@ Open `/install`, paste the token, and complete the wizard.
 4. Database engine selection (SQLite default, MariaDB supported)
 5. Database connection validation (refuses non-empty targets)
 6. Initial administrator (min password length 12, no defaults)
-7. Language (cs default) / timezone / theme
+7. Language (cs default) / timezone / theme (dark default)
 8. Summary → write config atomically, migrate schema, lock installer
 9. Redirect to `/login`
 

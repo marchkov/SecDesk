@@ -96,8 +96,8 @@ $labels = [
             <div class="mb-3">
                 <label class="form-label"><?= $e($t('settings.theme')) ?></label>
                 <select class="form-select" name="theme">
+                    <option value="dark" selected><?= $e($t('theme.dark')) ?></option>
                     <option value="light"><?= $e($t('theme.light')) ?></option>
-                    <option value="dark"><?= $e($t('theme.dark')) ?></option>
                 </select>
             </div>
             <div class="mb-3"><label class="form-label">Application URL</label><input class="form-control" name="url" placeholder="https://secdesk.example.local"></div>

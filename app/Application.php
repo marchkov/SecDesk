@@ -20,6 +20,7 @@ use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
 use SecDesk\Controllers\InstallController;
 use SecDesk\Controllers\ProfileController;
+use SecDesk\Controllers\ThemeController;
 use SecDesk\Database\ConnectionFactory;
 use SecDesk\Database\MigrationManager;
 use SecDesk\Http\Request;
@@ -35,6 +36,7 @@ use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
 use SecDesk\Support\Escaper;
+use SecDesk\Support\Theme;
 use Throwable;
 
 final class Application
@@ -55,6 +57,8 @@ final class Application
     private ?SettingsRepository $settings = null;
     private ?AuditRepository $audit = null;
     private PasswordHasher $hasher;
+    private bool $https = false;
+    private string $theme = Theme::DEFAULT;
 
     public function __construct(string $root)
     {
@@ -98,15 +102,17 @@ final class Application
             $this->config = is_array($example) ? $example : [];
         }
 
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        $this->https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443');
-        SessionManager::configureCookieParams($this->config['security'] ?? [], $https && (($this->config['app']['env'] ?? '') === 'production'));
+        SessionManager::configureCookieParams(
+            $this->config['security'] ?? [],
+            $this->https && (($this->config['app']['env'] ?? '') === 'production')
+        );
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
         }
 
         $locale = (string) ($_SESSION['locale'] ?? $this->config['app']['locale'] ?? 'cs');
-        $theme = (string) ($_SESSION['theme'] ?? $this->config['app']['theme'] ?? 'light');
         $this->translator = Translator::load($this->root, $locale);
         $this->view = new View($this->root . '/app/Views', $this->translator);
         $this->csrf = new Csrf((string) ($this->config['security']['csrf_token_key'] ?? '_csrf'));
@@ -118,6 +124,7 @@ final class Application
             new ConfigWriter($this->root . '/config/config.php'),
         );
 
+        $dbTheme = null;
         if ($this->installed) {
             $this->pdo = (new ConnectionFactory())->createFromConfig($this->config);
             $this->users = new UserRepository($this->pdo);
@@ -146,20 +153,35 @@ final class Application
                     $this->translator = Translator::load($this->root, $dbLocale);
                     $this->view = new View($this->root . '/app/Views', $this->translator);
                 }
-                if (is_string($dbTheme) && $dbTheme !== '') {
-                    $_SESSION['theme'] = $dbTheme;
-                }
+            } else {
+                $dbTheme = $this->settings->get('app.theme');
             }
         }
 
-        // Persist theme preference for layout.
-        $_SESSION['theme'] = $_SESSION['theme'] ?? $theme;
+        $this->theme = Theme::resolve(
+            $request->cookie(Theme::COOKIE),
+            isset($_SESSION['theme']) ? (string) $_SESSION['theme'] : null,
+            is_string($dbTheme) ? $dbTheme : null,
+            isset($this->config['app']['theme']) ? (string) $this->config['app']['theme'] : null
+        );
+        $_SESSION['theme'] = $this->theme;
         $_SESSION['locale'] = $_SESSION['locale'] ?? $locale;
     }
 
     private function dispatch(Request $request): Response
     {
         $path = $request->path();
+        $themeController = new ThemeController(
+            $this->csrf(),
+            $this->auth,
+            $this->settings,
+            $this->https
+        );
+
+        if ($request->method() === 'POST' && $path === '/preferences/theme') {
+            return $themeController->update($request);
+        }
+
         if (!$this->installed) {
             if (!str_starts_with($path, '/install')) {
                 return Response::redirect('/install');

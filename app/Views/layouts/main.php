@@ -2,24 +2,27 @@
 
 declare(strict_types=1);
 
+use SecDesk\Support\Theme;
+
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
 /** @var array<string, mixed>|null $authUser */
-$theme = $theme ?? 'light';
+$theme = Theme::normalize(isset($theme) ? (string) $theme : null);
 $locale = $locale ?? 'cs';
 $isAdmin = is_array($authUser) && ($authUser['role'] ?? '') === 'admin';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $e($locale) ?>" data-theme="<?= $e($theme) ?>" data-bs-theme="<?= $e($theme === 'dark' ? 'dark' : 'light') ?>">
+<html lang="<?= $e($locale) ?>" data-bs-theme="<?= $e($theme) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $e($title ?? $t('app.name')) ?> · SecDesk</title>
+    <script src="<?= $e(Theme::bootScriptPath()) ?>"></script>
     <link rel="stylesheet" href="/assets/vendor/bootstrap/css/bootstrap.min.css">
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
-<nav class="navbar navbar-expand-lg mb-4">
+<nav class="navbar navbar-expand-lg bg-body-tertiary border-bottom mb-4">
     <div class="container">
         <a class="navbar-brand" href="/dashboard"><?= $e($t('app.name')) ?></a>
         <div class="navbar-nav me-auto">
@@ -32,6 +35,7 @@ $isAdmin = is_array($authUser) && ($authUser['role'] ?? '') === 'admin';
             <?php endif; ?>
         </div>
         <div class="d-flex align-items-center gap-3">
+            <?php require __DIR__ . '/../partials/theme-switcher.php'; ?>
             <a class="nav-link" href="/profile"><?= $e($t('nav.profile')) ?></a>
             <form method="post" action="/logout" class="m-0">
                 <input type="hidden" name="_csrf" value="<?= $e($csrf ?? '') ?>">
