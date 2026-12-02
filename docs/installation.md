@@ -12,6 +12,8 @@ Typical production target for this release line: PHP 8.5 behind Apache/PHP-FPM (
 
 ## Deploy from release package (aaPanel / Apache / PHP-FPM)
 
+Distribution archives are built with portable forward-slash ZIP entry paths (`SecDesk-0.1.0-alpha.1/app/...`) so Linux `unzip` extracts a normal directory tree. Do not use Windows `Compress-Archive` for release assets.
+
 1. Upload and extract `SecDesk-0.1.0-alpha.1.zip` into `/www/wwwroot/secdesk.marchkov.cz/` so that `public/` is the site DocumentRoot (not the repository parent).
 2. Verify checksum against `SecDesk-0.1.0-alpha.1.zip.sha256`.
 3. Set ownership/permissions for the PHP-FPM user (example `www`):

@@ -19,7 +19,8 @@
         "ext-curl": "Required for future Wazuh API integration",
         "ext-pdo_mysql": "Required when database.driver is mariadb",
         "ext-pdo_sqlite": "Required when database.driver is sqlite (default)",
-        "ext-sqlite3": "Recommended alongside pdo_sqlite for local SQLite tooling"
+        "ext-sqlite3": "Recommended alongside pdo_sqlite for local SQLite tooling",
+        "ext-zip": "Required to build portable release ZIP packages with bin/build-release-package.php"
     },
     "autoload": {
         "psr-4": {
@@ -37,7 +38,8 @@
         "test:mariadb": "phpunit --group mariadb",
         "phpstan": "phpstan analyse --memory-limit=512M",
         "cs": "phpcs",
-        "cs-fix": "phpcbf"
+        "cs-fix": "phpcbf",
+        "package": "php bin/build-release-package.php"
     },
     "config": {
         "sort-packages": true

@@ -3,6 +3,7 @@
 ## Requirements
 
 - PHP 8.4+ (CI matrix: 8.4 and 8.5) with extensions: `pdo`, `mbstring`, `openssl`, `json`
+- `ext-zip` required only when building distribution packages (`bin/build-release-package.php`)
 - Database engine driver (choose one or both for local testing):
   - SQLite (default): `pdo_sqlite` (optional tooling: `sqlite3`)
   - MariaDB: `pdo_mysql` and a reachable MariaDB instance
@@ -46,6 +47,25 @@ composer test
 composer phpstan
 composer cs
 ```
+
+## Release packaging
+
+Build a portable distribution ZIP (forward-slash entry paths, suitable for Linux `unzip`):
+
+```bash
+php bin/build-release-package.php
+# or: php bin/build-release-package.php 0.1.0-alpha.1 dist
+```
+
+The script:
+- installs production Composer dependencies (`--no-dev --optimize-autoloader`)
+- includes runtime app files, local frontend assets, migrations, installer, `config.example.php`, docs
+- preserves hidden files such as `storage/.htaccess` and empty `storage/*` directories
+- excludes `.git`, tests, CI config, local `config.php`, databases, logs, setup tokens, credentials, temp files, and the packaging script itself
+- writes `dist/SecDesk-<version>.zip` and `dist/SecDesk-<version>.zip.sha256`
+- fails if any ZIP entry contains a backslash
+
+GitHub Actions workflow `.github/workflows/release-package.yml` rebuilds the package on Linux, verifies SHA-256, rejects backslash entries, extracts with `unzip`, and checks PHP autoload + `bin/generate-setup-token.php`.
 
 MariaDB parity tests (optional locally, **required in CI**):
 

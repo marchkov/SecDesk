@@ -1,0 +1,149 @@
+name: Release package
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version (defaults to config.example app.version)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and verify portable ZIP (Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, openssl, pdo, pdo_sqlite, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Build distribution package
+        id: build
+        run: |
+          VERSION_ARG=""
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION_ARG="${{ inputs.version }}"
+          fi
+          if [ -n "$VERSION_ARG" ]; then
+            php bin/build-release-package.php "$VERSION_ARG" dist
+            VERSION="$VERSION_ARG"
+          else
+            php bin/build-release-package.php
+            VERSION="$(php -r '$c=require "config/config.example.php"; echo $c["app"]["version"];')"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "zip=dist/SecDesk-${VERSION}.zip" >> "$GITHUB_OUTPUT"
+          echo "sha=dist/SecDesk-${VERSION}.zip.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Verify SHA-256
+        run: |
+          cd dist
+          sha256sum -c "SecDesk-${{ steps.build.outputs.version }}.zip.sha256"
+
+      - name: Verify ZIP entry paths are portable
+        run: |
+          python3 - <<'PY'
+          import sys, zipfile
+          path = "${{ steps.build.outputs.zip }}"
+          with zipfile.ZipFile(path) as zf:
+              names = zf.namelist()
+          if not names:
+              raise SystemExit('ZIP is empty')
+          bad = [n for n in names if '\\' in n]
+          if bad:
+              print('Backslash ZIP entries found:', *bad[:20], sep='\n')
+              raise SystemExit(1)
+          prefix = f"SecDesk-${{ steps.build.outputs.version }}/"
+          if not any(n.startswith(prefix) for n in names):
+              raise SystemExit(f'Missing package prefix {prefix}')
+          required = [
+              f'{prefix}app/Application.php',
+              f'{prefix}bin/generate-setup-token.php',
+              f'{prefix}config/config.example.php',
+              f'{prefix}public/index.php',
+              f'{prefix}storage/.htaccess',
+              f'{prefix}storage/database/.gitkeep',
+              f'{prefix}vendor/autoload.php',
+              f'{prefix}docs/installation.md',
+          ]
+          missing = [r for r in required if r not in names]
+          if missing:
+              print('Missing required entries:', *missing, sep='\n')
+              raise SystemExit(1)
+          forbidden_parts = ['/tests/', '/.github/', '/config/config.php', '/phpunit.xml', '/vendor/phpunit/']
+          hits = []
+          for n in names:
+              norm = '/' + n.replace('\\', '/')
+              for p in forbidden_parts:
+                  if p in norm:
+                      hits.append(n)
+                      break
+          if hits:
+              print('Forbidden entries present:', *hits[:20], sep='\n')
+              raise SystemExit(1)
+          print(f'OK: {len(names)} portable ZIP entries')
+          PY
+
+      - name: Extract with Linux unzip and verify application
+        run: |
+          VERSION="${{ steps.build.outputs.version }}"
+          ZIP="dist/SecDesk-${VERSION}.zip"
+          VERIFY="${RUNNER_TEMP}/secdesk-unzip-verify"
+          rm -rf "$VERIFY"
+          mkdir -p "$VERIFY"
+          unzip -q "$ZIP" -d "$VERIFY"
+          APP="$VERIFY/SecDesk-${VERSION}"
+
+          test -f "$APP/app/Application.php"
+          test -f "$APP/public/index.php"
+          test -f "$APP/storage/.htaccess"
+          test -d "$APP/storage/database"
+          test -d "$APP/storage/logs"
+          test -d "$APP/storage/install"
+          test ! -e "$APP/tests"
+          test ! -e "$APP/.github"
+          test ! -e "$APP/config/config.php"
+          test ! -e "$APP/bin/build-release-package.php"
+
+          # No Windows-style nested path left behind by bad separators
+          if find "$VERIFY" -name '*\\*' | grep -q .; then
+            echo 'Extracted paths still contain backslashes'
+            find "$VERIFY" -name '*\\*' | head
+            exit 1
+          fi
+
+          cd "$APP"
+          php -r "require 'vendor/autoload.php'; echo class_exists('SecDesk\\\\Application') ? 'autoload-ok' : 'autoload-fail';"
+          test "$(php -r "require 'vendor/autoload.php'; echo class_exists('SecDesk\\\\Application') ? 'autoload-ok' : 'autoload-fail';")" = "autoload-ok"
+          php -l bin/generate-setup-token.php
+          php -l public/index.php
+          TOKEN_OUT="$(php bin/generate-setup-token.php)"
+          test -n "$TOKEN_OUT"
+          echo "Linux unzip + autoload + setup-token verification passed"
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecDesk-${{ steps.build.outputs.version }}-package
+          path: |
+            ${{ steps.build.outputs.zip }}
+            ${{ steps.build.outputs.sha }}
+          if-no-files-found: error

@@ -10,6 +10,7 @@
 Technical pre-release of the Foundation milestone. Production acceptance / manual UAT remain pending.
 
 ### Fixed
+- Distribution ZIP packaging now always uses forward-slash entry paths (portable for Linux `unzip`); reusable `bin/build-release-package.php` plus GitHub Actions Linux extraction verification. Release assets for `v0.1.0-alpha.1` were rebuilt.
 - Foundation review (PR #2): installer SQLite probe no longer creates the target DB; session-bound installer state; hashed admin passwords; stable flock; atomic last-admin protection; HTTPS fail-closed with explicit trusted proxies; portable login-attempt PDO placeholders; body-only secrets/CSRF; hashed session IDs; per-user theme preferences; migration checksum verification.
 - Final review: destructive MariaDB tests require disposable `secdesk_test`/`secdesk_ci` DB + dedicated user + explicit opt-in; per-user locale switcher; independent theme/locale updates; authenticated `theme-boot` lock; username `utf8mb4_bin` parity; HTTPS-required setup secrets unless explicitly allowed; session `user_id` ownership; SQLite symlink rejection.
 - Targeted security: PDO options merged with `array_replace` (integer `PDO::ATTR_*` keys preserved); remote MariaDB forces certificate verification and verifies negotiated TLS; installer requires HTTPS before any credential UI including the setup token; empty/HTTP application URLs no longer silently disable production HTTPS cookie policy.
