@@ -10,15 +10,37 @@
 
 Typical production target for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, HTTPS, DocumentRoot `public/`.
 
+## Deploy from release package (aaPanel / Apache / PHP-FPM)
+
+1. Upload and extract `SecDesk-0.1.0-alpha.1.zip` into `/www/wwwroot/secdesk.marchkov.cz/` so that `public/` is the site DocumentRoot (not the repository parent).
+2. Verify checksum against `SecDesk-0.1.0-alpha.1.zip.sha256`.
+3. Set ownership/permissions for the PHP-FPM user (example `www`):
+
+```bash
+cd /www/wwwroot/secdesk.marchkov.cz
+chown -R www:www .
+find . -type d -exec chmod 750 {} \;
+find . -type f -exec chmod 640 {} \;
+chmod 750 bin
+chmod 750 bin/generate-setup-token.php
+chmod -R 770 storage
+```
+
+4. Confirm PHP 8.5, extensions (`pdo`, `pdo_sqlite`, `mbstring`, `openssl`, `json`), HTTPS vhost, DocumentRoot `.../public`.
+5. Generate the setup token from the application root (CLI), then open `https://secdesk.marchkov.cz/install`.
+
 ## Bootstrap token
 
 Installation is restricted by a setup token:
 
 ```bash
+cd /www/wwwroot/secdesk.marchkov.cz
 php bin/generate-setup-token.php
 ```
 
-Open `/install`, paste the token, and complete the wizard. Installer progress is bound to the authorized setup session (not exposed before token validation). Administrator passwords are hashed immediately and never written to disk as plaintext. MariaDB passwords stay in the setup session until finalize/cancel.
+Open `/install`, paste the token, and complete the wizard. Use application URL `https://secdesk.marchkov.cz/`, SQLite under `storage/database/`, and keep the dark theme default unless changed. Installer progress is bound to the authorized setup session (not exposed before token validation). Administrator passwords are hashed immediately and never written to disk as plaintext. MariaDB passwords stay in the setup session until finalize/cancel.
+
+HTTPS is required for the installer unless isolated local development explicitly sets `SECDESK_ALLOW_INSECURE_INSTALL=1`.
 
 ## Wizard steps
 

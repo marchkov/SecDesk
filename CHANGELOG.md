@@ -1,5 +1,13 @@
 # Changelog
+
 ## Unreleased
+
+### Planned
+- 0.1.0-alpha.2 Release Management & Updater (roadmap only; not started).
+
+## 0.1.0-alpha.1 — 2026-12-02
+
+Technical pre-release of the Foundation milestone. Production acceptance / manual UAT remain pending.
 
 ### Fixed
 - Foundation review (PR #2): installer SQLite probe no longer creates the target DB; session-bound installer state; hashed admin passwords; stable flock; atomic last-admin protection; HTTPS fail-closed with explicit trusted proxies; portable login-attempt PDO placeholders; body-only secrets/CSRF; hashed session IDs; per-user theme preferences; migration checksum verification.
@@ -24,5 +32,5 @@
 - Docs: `docs/installation.md`, `docs/authentication.md`, `docs/deployment.md`.
 
 ### Notes
-- No Nessus import, Wazuh, or portable database wizard yet.
-- 0.1.0 is not accepted until technical review and owner testing.
+- No Nessus import, Wazuh, portable database wizard, or in-app updater yet.
+- Distribution package ships Composer production dependencies (`--no-dev`, optimized autoload).

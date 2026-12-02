@@ -1,35 +1,25 @@
 # Current status
 Date: 2026-12-02
-Current phase: 0.1.0 Foundation (`0.1.0-alpha.1`) on `feature/installer-auth-foundation` (PR https://github.com/marchkov/SecDesk/pull/2).
-Latest focus: PHP 8.5 compatibility (CI matrix 8.4+8.5; keep minimum 8.4).
+Current phase: 0.1.0 Foundation — **v0.1.0-alpha.1** technical release on `main`.
+Latest focus: Initial alpha release packaging and deployment guidance for `https://secdesk.marchkov.cz/`.
 
 ## Phase 0
 Accepted and merged (PR #1).
 
-## Implemented
-- Foundation installer/auth/RBAC/migrations/i18n/themes.
-- Final review + targeted security fixes (PDO `array_replace`, remote MariaDB TLS verify, installer HTTPS before credential UI).
-- PHP 8.5 compatibility: CI matrix PHP 8.4 and 8.5; MariaDB TLS options via `Pdo\Mysql::ATTR_*`; docs updated for PHP 8.5 / Apache-FPM / aaPanel / SQLite / HTTPS target (`https://secdesk.marchkov.cz/`, DocumentRoot `public/`).
+## 0.1.0-alpha.1 — technical acceptance
+- PR #2 technically accepted at HEAD `84672a6` and merged to `main` as `5225868`.
+- CI independently verified on PHP 8.4 and PHP 8.5: **58 tests, 384 assertions**, no skips (per PHP version).
+- Tag: `v0.1.0-alpha.1` (pre-release).
+- **Production acceptance / manual UAT:** pending on target host (PHP 8.5, Apache/PHP-FPM/aaPanel, SQLite, HTTPS, DocumentRoot `public/`).
 
-## Not accepted yet
-0.1.0 checkbox remains unchecked until technical acceptance + owner testing.
+## Implemented (alpha.1)
+- Foundation installer/auth/RBAC/migrations/i18n/themes (dark default).
+- Security: PDO `array_replace`, remote MariaDB TLS verify, installer HTTPS before credential UI.
+- PHP 8.4 minimum; CI matrix PHP 8.4 + 8.5 (`Pdo\Mysql::ATTR_*` for TLS options).
 
-## Out of scope
-Nessus import, vulnerability management, Wazuh, portable DB wizard.
-
-## Verified locally (PHP 8.5 compatibility changes)
-- `composer validate --strict` — OK
-- `composer test` — 58 tests, 274 assertions; 7 skipped (MariaDB not configured locally); PHP 8.4.28
-- `composer phpstan` — OK
-- `composer cs` — OK
-- `composer audit --locked` — no advisories
-- Dependency check: `composer why-not php 8.5` — no blocking packages (`php: ^8.4` already allows 8.5)
-
-## CI (PR #2 / HEAD `f521c08`)
-- Push run: https://github.com/marchkov/SecDesk/actions/runs/46919413470 — success
-  - Quality (PHP 8.4): OK (58 tests, 384 assertions) — PHP 8.4.28
-  - Quality (PHP 8.5): OK (58 tests, 384 assertions) — PHP 8.5.13
-- PR run: https://github.com/marchkov/SecDesk/actions/runs/46919430100 — success (PHP 8.4 + 8.5)
+## Out of scope / not started
+- 0.1.0-alpha.2 Release Management & Updater (roadmap only; not implemented).
+- 0.2.0 Nessus Import and later milestones.
 
 ## Next
-Technical acceptance of PR #2. Do not merge/release/start 0.2.0 until accepted.
+Owner UAT on `https://secdesk.marchkov.cz/` using the published distribution package. Then schedule 0.1.0-alpha.2 (updater) — do not start 0.2.0 yet.
