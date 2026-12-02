@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux UAT fix — health-check runner (no passwordless unrestricted sudo); prerequisites before mutate; UAT identities explicit; identity-test prerequisites documented. **Feature scope frozen.**
+Latest focus: AlmaLinux health-check — executed `--ready` UID probe; scoped sudoers recipe (no generic setuid); runner ownership/ancestor validation. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
@@ -16,7 +16,7 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Front-controller (`public/index.php`) maintenance behavior covered by PHPUnit.
 - MariaDB apply/rollback disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override).
 - Disposable SQLite UAT: `bin/uat-prepare-disposable-update.php` + `docs/updater-uat.md`.
-- `update.health_check_runner` (setuid helper) for deploy≠runtime health checks; optional scoped `health_check_allow_sudo`; assertReady before prepare/apply/rollback mutations.
+- Health-check `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux uses narrowly scoped sudoers + `health_check_php`; setuid runners rejected.
 
 ### Not done
 - Merge / publish

@@ -148,6 +148,8 @@ $healthRunner = (is_string($envRunner) && $envRunner !== '') ? $envRunner : null
 $envAllowSudo = getenv('SECDESK_HEALTH_CHECK_ALLOW_SUDO');
 $allowSudo = is_string($envAllowSudo)
     && ($envAllowSudo === '1' || strcasecmp($envAllowSudo, 'true') === 0);
+$envPhp = getenv('SECDESK_HEALTH_CHECK_PHP');
+$healthPhp = (is_string($envPhp) && $envPhp !== '') ? $envPhp : null;
 $config['app']['version'] = $fromVersion;
 $config['update'] = [
     'channel' => 'alpha',
@@ -159,6 +161,7 @@ $config['update'] = [
     'deploy_user' => $deployUser,
     'health_check_runner' => $healthRunner,
     'health_check_allow_sudo' => $allowSudo,
+    'health_check_php' => $healthPhp,
 ];
 file_put_contents($install . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
 

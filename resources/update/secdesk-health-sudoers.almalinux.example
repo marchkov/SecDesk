@@ -1,0 +1,27 @@
+# AlmaLinux / RHEL — narrowly scoped health-check sudoers (NOT unrestricted sudo)
+#
+# Deploy (secdesk-deploy) has no general sudo. This file grants ONLY:
+#   run the absolute PHP CLI + privileged health-check.php as secdesk-www.
+#
+# Install (as root):
+#   1. Resolve absolute PHP and app paths (edit below).
+#   2. install -o root -g root -m 0440 this file → /etc/sudoers.d/secdesk-health
+#   3. visudo -cf /etc/sudoers.d/secdesk-health
+#
+# Match config.php exactly:
+#   update.runtime_user = 'secdesk-www'
+#   update.deploy_user = 'secdesk-deploy'
+#   update.health_check_allow_sudo = true
+#   update.health_check_php = '/usr/bin/php'   # MUST equal Cmnd_Alias PHP path
+#   update.health_check_runner = null
+#
+# Verify as secdesk-deploy (must print ready + runtime uid):
+#   sudo -n -u secdesk-www -- /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php \
+#     --ready /opt/secdesk secdesk-www
+
+Defaults:secdesk-deploy !requiretty
+
+# EDIT these two absolute paths for the host:
+Cmnd_Alias SECDESK_HEALTH = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php *
+
+secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH

@@ -103,6 +103,8 @@ final class UpdateCoreTest extends TestCase
         $allowSudoEnv = getenv('SECDESK_HEALTH_CHECK_ALLOW_SUDO');
         $allowSudo = is_string($allowSudoEnv)
             && ($allowSudoEnv === '1' || strcasecmp($allowSudoEnv, 'true') === 0);
+        $phpEnv = getenv('SECDESK_HEALTH_CHECK_PHP');
+        $healthPhp = (is_string($phpEnv) && $phpEnv !== '') ? $phpEnv : null;
         $config['update'] = [
             'channel' => 'alpha',
             'online_enabled' => false,
@@ -113,6 +115,7 @@ final class UpdateCoreTest extends TestCase
             'deploy_user' => $deploy,
             'health_check_runner' => $runner,
             'health_check_allow_sudo' => $allowSudo,
+            'health_check_php' => $healthPhp,
         ];
         file_put_contents(
             $this->harness->root() . '/config/config.php',
@@ -158,9 +161,9 @@ final class UpdateCoreTest extends TestCase
             return;
         }
         $this->markTestSkipped(
-            'Cross-identity health check requires SECDESK_HEALTH_CHECK_RUNNER '
-            . '(setuid/setpriv helper) or SECDESK_HEALTH_CHECK_ALLOW_SUDO=1 with a '
-            . 'narrow sudoers rule. See docs/updater.md / docs/updater-uat.md.'
+            'Cross-identity health check requires SECDESK_HEALTH_CHECK_ALLOW_SUDO=1 '
+            . 'with narrow sudoers + SECDESK_HEALTH_CHECK_PHP, or a non-setuid '
+            . 'SECDESK_HEALTH_CHECK_RUNNER. See docs/updater-uat.md (AlmaLinux).'
         );
     }
 
@@ -819,37 +822,52 @@ final class UpdateCoreTest extends TestCase
             $config
         );
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('health_check_runner');
+        $this->expectExceptionMessage('health_check_allow_sudo');
         $health->assertReady($config);
     }
 
     #[Group('sqlite')]
-    public function testHealthCheckCommandUsesConfiguredRunner(): void
+    public function testHealthCheckAssertReadyProbesEffectiveUid(): void
     {
-        if (PHP_OS_FAMILY === 'Windows') {
-            $this->markTestSkipped('Runner path selection is Linux-oriented.');
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $health = new HealthCheckService(
+            $this->harness->root(),
+            $factory->paths()->privilegedRoot(),
+            $ctx['config']
+        );
+        // Same-identity or CI runner/sudo: must execute --ready and accept matching uid.
+        $health->assertReady($ctx['config']);
+        $this->addToAssertionCount(1);
+    }
+
+    #[Group('sqlite')]
+    public function testHealthCheckRejectsSetuidRunner(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_geteuid')) {
+            $this->markTestSkipped('POSIX required.');
         }
         $ctx = $this->installWithBundle();
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
         $factory->provisionPrivilegedWorkspace();
 
-        $runner = $this->harness->root() . '/var/secdesk-update/tools/mock-health-runner';
-        file_put_contents(
-            $runner,
-            "#!/bin/sh\nexit 0\n"
-        );
-        chmod($runner, 0750);
+        $runner = sys_get_temp_dir() . '/secdesk-fake-setuid-runner-' . getmypid();
+        file_put_contents($runner, "#!/bin/sh\nexit 0\n");
+        chmod($runner, 04755);
 
-        $me = 'root';
-        if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
-            $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root');
+        $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root');
+        $other = null;
+        foreach (['nobody', 'daemon', 'www-data'] as $candidate) {
+            $pw = @posix_getpwnam($candidate);
+            if (is_array($pw) && (int) $pw['uid'] !== (int) posix_geteuid()) {
+                $other = $candidate;
+                break;
+            }
         }
-        $other = 'nobody';
-        if ($me === 'nobody') {
-            $other = 'daemon';
-        }
-        if (!function_exists('posix_getpwnam') || !is_array(@posix_getpwnam($other))) {
-            $this->markTestSkipped('Need a distinct runtime user name for runner argv test.');
+        if ($other === null) {
+            @unlink($runner);
+            $this->markTestSkipped('No distinct runtime user for setuid rejection test.');
         }
 
         $config = $ctx['config'];
@@ -863,14 +881,66 @@ final class UpdateCoreTest extends TestCase
             $factory->paths()->privilegedRoot(),
             $config
         );
-        $cmd = $health->buildCommand(
+        try {
+            $health->buildReadyCommand(
+                $factory->paths()->toolsRoot() . '/health-check.php',
+                $other,
+                $config
+            );
+            $this->fail('Expected setuid runner to be rejected.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('setuid', $e->getMessage());
+        } finally {
+            @unlink($runner);
+        }
+    }
+
+    #[Group('sqlite')]
+    public function testHealthCheckScopedSudoCommandUsesAbsolutePhp(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_geteuid')) {
+            $this->markTestSkipped('POSIX required.');
+        }
+        $php = PHP_BINARY;
+        if (!str_starts_with($php, '/') || !is_file($php)) {
+            $this->markTestSkipped('Absolute PHP_BINARY required for sudo command shape test.');
+        }
+        $ctx = $this->installWithBundle();
+        $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
+
+        $me = (string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root');
+        $other = null;
+        foreach (['nobody', 'daemon', 'www-data'] as $candidate) {
+            $pw = @posix_getpwnam($candidate);
+            if (is_array($pw) && (int) $pw['uid'] !== (int) posix_geteuid()) {
+                $other = $candidate;
+                break;
+            }
+        }
+        if ($other === null) {
+            $this->markTestSkipped('No distinct runtime user.');
+        }
+
+        $config = $ctx['config'];
+        $config['update']['runtime_user'] = $other;
+        $config['update']['deploy_user'] = $me;
+        $config['update']['health_check_runner'] = null;
+        $config['update']['health_check_allow_sudo'] = true;
+        $config['update']['health_check_php'] = $php;
+
+        $health = new HealthCheckService(
+            $this->harness->root(),
+            $factory->paths()->privilegedRoot(),
+            $config
+        );
+        $cmd = $health->buildReadyCommand(
             $factory->paths()->toolsRoot() . '/health-check.php',
-            '0.1.0-alpha.3',
-            5,
             $other,
             $config
         );
-        $this->assertSame($runner, $cmd[0]);
-        $this->assertSame($other, $cmd[array_key_last($cmd)]);
+        $this->assertSame(['sudo', '-n', '-u', $other, '--'], array_slice($cmd, 0, 5));
+        $this->assertSame($php, $cmd[5]);
+        $this->assertSame('--ready', $cmd[7]);
     }
 }

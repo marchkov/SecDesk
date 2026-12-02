@@ -45,26 +45,51 @@ Containment also treats **supplementary groups** and POSIX **ACL write grants** 
 
 `resources/` is part of the managed release inventory and recovery backup. MariaDB apply/rollback stays disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override). See `docs/updater-uat.md` for disposable SQLite UAT commands.
 
-### Runtime health check (no passwordless unrestricted sudo)
+### Runtime health check (no unrestricted sudo / no generic setuid)
 
-Post-apply health checks must run as `update.runtime_user` (PHP-FPM). SecDesk never silently substitutes the deploy user.
+Post-apply health checks must run as `update.runtime_user` (PHP-FPM). SecDesk never silently substitutes the deploy user. `assertReady()` **executes** `health-check.php --ready` and verifies the probe’s effective UID before maintenance, backup, or mutation.
 
 | Mode | Config | When |
 | --- | --- | --- |
-| Same identity | (none) | Deploy process euid already is `runtime_user` |
-| Runner (preferred) | `update.health_check_runner` = absolute helper | Production hosts without deploy sudo (AlmaLinux LXC, etc.) |
-| Explicit scoped sudo | `update.health_check_allow_sudo` = true | Only with a sudoers rule limited to `<php> <privileged_root>/tools/health-check.php` |
+| Same identity | (none) | Process euid already is `runtime_user` |
+| Scoped sudo (AlmaLinux) | `health_check_allow_sudo=true` + absolute `health_check_php` | Deploy has **no** general sudo; only a Cmnd_Alias for health-check.php |
+| Non-setuid helper | `health_check_runner` absolute path | Helper must **not** be setuid/setgid; root or deploy-owned; ancestors not runtime-writable |
 
-Install the setuid helper once as root (see `resources/update/secdesk-health-runner.c`):
+Unprivileged `setpriv` cannot switch UID. Generic setuid helpers are rejected.
+
+#### AlmaLinux health check (concrete)
+
+App at `/opt/secdesk`, deploy `secdesk-deploy`, runtime `secdesk-www`, PHP `/usr/bin/php`:
 
 ```bash
-gcc -O2 -Wall -o /usr/local/libexec/secdesk-health-runner resources/update/secdesk-health-runner.c
-chown root:secdesk-deploy /usr/local/libexec/secdesk-health-runner
-chmod 4750 /usr/local/libexec/secdesk-health-runner
-# config: update.health_check_runner = '/usr/local/libexec/secdesk-health-runner'
+# 1) As root — install narrowly scoped sudoers (edit paths first):
+cp resources/update/secdesk-health-sudoers.almalinux.example /etc/sudoers.d/secdesk-health
+# Edit Cmnd_Alias paths, then:
+chmod 440 /etc/sudoers.d/secdesk-health
+visudo -cf /etc/sudoers.d/secdesk-health
+
+# 2) config/config.php (fragment):
+# 'runtime_user' => 'secdesk-www',
+# 'deploy_user' => 'secdesk-deploy',
+# 'health_check_allow_sudo' => true,
+# 'health_check_php' => '/usr/bin/php',
+# 'health_check_runner' => null,
+
+# 3) Verify as secdesk-deploy (must succeed without a password prompt):
+sudo -n -u secdesk-www -- /usr/bin/php \
+  /opt/secdesk/var/secdesk-update/tools/health-check.php \
+  --ready /opt/secdesk secdesk-www
 ```
 
-`prepare` / `apply` / `rollback` validate health-check prerequisites before maintenance, backup, or mutation.
+Sudoers content (from the example file):
+
+```text
+Defaults:secdesk-deploy !requiretty
+Cmnd_Alias SECDESK_HEALTH = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php *
+secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH
+```
+
+This is **not** unrestricted sudo: only that absolute PHP + that health-check.php as `secdesk-www`.
 
 ### Deployment containment (aaPanel / shared parents)
 

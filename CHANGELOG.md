@@ -22,7 +22,7 @@
 - Third review: refuse runtime-writable ancestors (aaPanel containment docs; no auto-chmod of shared parents); writers.lock 0640 with fail-closed missing/symlink/inaccessible; reject group-write on privileged tools/state; identity tests assert real int exit codes and HTTP probes.
 - Dual-identity layout: deploy:runtime ownership with group-read code/config and group-write storage; no world-readable config fallback; privileged_root/storage setgid for group inheritance.
 - Final stabilization: backup all updater-managed paths including `resources/`; containment before apply mutations; supplementary groups + ACL awareness; MariaDB updater gated until verified; disposable SQLite UAT fixture script.
-- Health checks: require `update.health_check_runner` (or explicit scoped `health_check_allow_sudo`) for cross-identity deploy→runtime; no default passwordless unrestricted sudo; prerequisites validated before maintenance/backup/mutation.
+- Health checks: `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux scoped sudoers + absolute `health_check_php`; reject setuid runners; validate helper ownership/ancestors; never substitute deploy identity.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

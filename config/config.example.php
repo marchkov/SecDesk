@@ -39,12 +39,12 @@ return [
         // Linux: runtime_user is required for provision/apply containment (PHP-FPM pool user).
         'deploy_user' => null,   // e.g. 'secdesk-deploy'
         'runtime_user' => null,  // required on Linux, e.g. 'secdesk-www'
-        // Absolute helper that runs tools/health-check.php as runtime_user (preferred; no sudo).
-        // See resources/update/secdesk-health-runner.* and docs/updater.md.
-        'health_check_runner' => null,
-        // Optional: allow `sudo -n -u <runtime_user> -- <php> <health-check.php> …` when runner is unset.
-        // Operators must constrain sudoers to that script path; never grant unrestricted sudo/php.
+        // AlmaLinux: prefer scoped sudoers (see resources/update/secdesk-health-sudoers.almalinux.example).
         'health_check_allow_sudo' => false,
+        // Absolute PHP CLI path that must match sudoers when health_check_allow_sudo=true.
+        'health_check_php' => null, // e.g. '/usr/bin/php'
+        // Optional non-setuid host helper (must not be setuid/setgid); usually null on AlmaLinux.
+        'health_check_runner' => null,
     ],
 
     'database' => [

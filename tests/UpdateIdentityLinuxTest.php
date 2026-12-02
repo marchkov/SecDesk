@@ -18,11 +18,11 @@ use SecDesk\Update\OfflinePackageProvider;
  * - Linux + ext-sodium + posix
  * - Users SECDESK_TEST_DEPLOY_USER / SECDESK_TEST_RUNTIME_USER (default secdesk-deploy / secdesk-www)
  * - Passwordless root sudo for DualIdentityLayout chown/chmod (CI only)
- * - Cross-identity health check: SECDESK_HEALTH_CHECK_RUNNER or SECDESK_HEALTH_CHECK_ALLOW_SUDO=1
- *   with sudoers allowing deploy → runtime for the privileged health-check.php only
+ * - Cross-identity health check: SECDESK_HEALTH_CHECK_ALLOW_SUDO=1 + SECDESK_HEALTH_CHECK_PHP
+ *   (narrow sudoers for health-check.php only) or a non-setuid SECDESK_HEALTH_CHECK_RUNNER
  *
- * Hosts without passwordless sudo (e.g. AlmaLinux UAT) should use @group identity exclusion
- * and install update.health_check_runner instead of relying on these tests.
+ * AlmaLinux UAT: exclude @group identity; use scoped sudoers from
+ * resources/update/secdesk-health-sudoers.almalinux.example (no generic setuid).
  */
 final class UpdateIdentityLinuxTest extends TestCase
 {
@@ -106,6 +106,10 @@ final class UpdateIdentityLinuxTest extends TestCase
             'health_check_runner' => (is_string($runnerEnv) && $runnerEnv !== '') ? $runnerEnv : null,
             'health_check_allow_sudo' => is_string($allowSudoEnv)
                 && ($allowSudoEnv === '1' || strcasecmp($allowSudoEnv, 'true') === 0),
+            'health_check_php' => (static function (): ?string {
+                $php = getenv('SECDESK_HEALTH_CHECK_PHP');
+                return (is_string($php) && $php !== '') ? $php : null;
+            })(),
         ];
         file_put_contents($harness->root() . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
 

@@ -6,7 +6,9 @@ declare(strict_types=1);
  * Privileged health-check script (deploy-installed under privileged_root/tools/).
  * Must never be written into web-writable storage.
  *
- * Args: root expectedVersion expectedSchemaVersion
+ * Modes:
+ *   --ready <root> <runtimeUser>
+ *   <root> <expectedVersion> <expectedSchemaVersion> <runtimeUser>
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -14,14 +16,27 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$root = $argv[1] ?? '';
-$expectedVersion = $argv[2] ?? '';
-$expectedSchema = (int) ($argv[3] ?? 0);
-$expectedRuntimeUser = $argv[4] ?? '';
+$readyMode = ($argv[1] ?? '') === '--ready';
+if ($readyMode) {
+    $root = $argv[2] ?? '';
+    $expectedRuntimeUser = $argv[3] ?? '';
+} else {
+    $root = $argv[1] ?? '';
+    $expectedVersion = $argv[2] ?? '';
+    $expectedSchema = (int) ($argv[3] ?? 0);
+    $expectedRuntimeUser = $argv[4] ?? '';
+}
 
 if ($root === '' || !is_dir($root)) {
     fwrite(STDERR, "invalid root\n");
     exit(2);
+}
+
+$uid = function_exists('posix_geteuid') ? (int) posix_geteuid() : null;
+$userName = null;
+if ($uid !== null && function_exists('posix_getpwuid')) {
+    $pwSelf = posix_getpwuid($uid);
+    $userName = is_array($pwSelf) ? (string) ($pwSelf['name'] ?? '') : null;
 }
 
 if ($expectedRuntimeUser !== '' && function_exists('posix_geteuid') && function_exists('posix_getpwnam')) {
@@ -30,6 +45,22 @@ if ($expectedRuntimeUser !== '' && function_exists('posix_geteuid') && function_
         fwrite(STDERR, "runtime identity mismatch; expected user {$expectedRuntimeUser}\n");
         exit(12);
     }
+}
+
+if ($readyMode) {
+    $probe = $root . '/storage/logs/.health-ready-' . getmypid();
+    if (@file_put_contents($probe, 'ok') === false) {
+        fwrite(STDERR, "storage not writable by runtime identity\n");
+        exit(11);
+    }
+    @unlink($probe);
+    fwrite(STDOUT, json_encode([
+        'ready' => true,
+        'uid' => $uid,
+        'user' => $userName,
+        'runtime_user' => $expectedRuntimeUser,
+    ], JSON_THROW_ON_ERROR) . "\n");
+    exit(0);
 }
 
 $autoload = $root . '/vendor/autoload.php';
@@ -59,7 +90,7 @@ foreach (['app/Application.php', 'public/index.php', 'config/config.php'] as $re
     $path = $root . '/' . $relative;
     $lint = [];
     $code = 0;
-    // Prefer PATH php under sudo -u runtime (PHP_BINARY may be unreadable to that user).
+    // Prefer PATH php when identity-switched (PHP_BINARY may be unreadable to that user).
     exec('php -l ' . escapeshellarg($path) . ' 2>&1', $lint, $code);
     if ($code !== 0) {
         fwrite(STDERR, "syntax failed $relative\n");
@@ -103,6 +134,7 @@ fwrite(STDOUT, json_encode([
         'runtime_permissions',
         'runtime_identity',
     ],
-    'uid' => function_exists('posix_geteuid') ? posix_geteuid() : null,
+    'uid' => $uid,
+    'user' => $userName,
 ]) . "\n");
 exit(0);

@@ -8,42 +8,70 @@ Feature scope for 0.1.0-alpha.3 is **frozen**. Use a disposable tree only. Do no
 | --- | --- |
 | Deploy user | Owns app tree; member of runtime group; **no** unrestricted sudo |
 | Runtime user | PHP-FPM pool user (`update.runtime_user`) |
-| Health check | `update.health_check_runner` setuid helper (see `docs/updater.md`) |
+| Health check | Narrow sudoers + `health_check_allow_sudo` (see below) |
+
+### AlmaLinux health-check setup (once, as root)
 
 ```bash
-# Once as root on the UAT host:
-gcc -O2 -Wall -o /usr/local/libexec/secdesk-health-runner \
-  resources/update/secdesk-health-runner.c
-chown root:secdesk-deploy /usr/local/libexec/secdesk-health-runner
-chmod 4750 /usr/local/libexec/secdesk-health-runner
+APP=/opt/secdesk          # adjust
+PHP=/usr/bin/php          # adjust: readlink -f "$(command -v php)"
+HEALTH="$APP/var/secdesk-update/tools/health-check.php"
+
+cp /path/to/checkout/resources/update/secdesk-health-sudoers.almalinux.example \
+  /etc/sudoers.d/secdesk-health
+# Edit Cmnd_Alias to: $PHP $HEALTH *
+chmod 440 /etc/sudoers.d/secdesk-health
+visudo -cf /etc/sudoers.d/secdesk-health
 ```
 
-PHPUnit on a dual-identity host without passwordless root sudo:
+In `config/config.php`:
+
+```php
+'update' => [
+    'deploy_user' => 'secdesk-deploy',
+    'runtime_user' => 'secdesk-www',
+    'health_check_allow_sudo' => true,
+    'health_check_php' => '/usr/bin/php', // must match sudoers
+    'health_check_runner' => null,
+    // …
+],
+```
+
+Probe (as `secdesk-deploy`):
+
+```bash
+sudo -n -u secdesk-www -- /usr/bin/php \
+  /opt/secdesk/var/secdesk-update/tools/health-check.php \
+  --ready /opt/secdesk secdesk-www
+# Expect JSON: {"ready":true,"uid":…,"user":"secdesk-www",…}
+```
+
+PHPUnit on a dual-identity host without passwordless **root** sudo for chown:
 
 ```bash
 export SECDESK_ALLOW_INSECURE_INSTALL=1
-export SECDESK_CORE_RUNTIME_USER=secdesk-www   # or omit to use current user
-export SECDESK_HEALTH_CHECK_RUNNER=/usr/local/libexec/secdesk-health-runner
+export SECDESK_CORE_RUNTIME_USER=secdesk-www
+export SECDESK_HEALTH_CHECK_ALLOW_SUDO=1
+# optional if PHP_BINARY is not the sudoers path:
+export SECDESK_HEALTH_CHECK_PHP=/usr/bin/php
 composer test -- --exclude-group identity
 ```
 
-`@group identity` requires passwordless root sudo for `DualIdentityLayout` (CI only). Skip it on production-like hosts.
+`@group identity` requires passwordless **root** sudo for `DualIdentityLayout` (CI only). Skip it on production-like hosts.
 
 ## Prepare fixtures
 
-From a developer checkout with `composer install` (dev deps OK for tooling):
-
 ```bash
-# Optional explicit identities (defaults: deploy=process user, runtime=deploy — never auto-nobody):
 export SECDESK_UAT_DEPLOY_USER=secdesk-deploy
 export SECDESK_UAT_RUNTIME_USER=secdesk-www
-export SECDESK_HEALTH_CHECK_RUNNER=/usr/local/libexec/secdesk-health-runner
+export SECDESK_HEALTH_CHECK_ALLOW_SUDO=1
+export SECDESK_HEALTH_CHECK_PHP=/usr/bin/php
 
 php bin/uat-prepare-disposable-update.php
 # optional: php bin/uat-prepare-disposable-update.php /tmp/secdesk-uat
 ```
 
-Creates `var/uat-disposable/` (or the path you pass):
+Defaults when env unset: deploy = process user, runtime = deploy (never auto-`nobody`).
 
 | Path | Purpose |
 | --- | --- |
@@ -53,16 +81,14 @@ Creates `var/uat-disposable/` (or the path you pass):
 | `keys/secdesk-release.pub` | Matching public key (private key never written) |
 | `README.txt` | Command cheatsheet |
 
-Admin login for the disposable install: `UatAdmin` / `UatAdminPassword12!`
+Admin login: `UatAdmin` / `UatAdminPassword12!`
 
 ## Successful upgrade
 
 ```bash
 cd var/uat-disposable/install
-# Ensure config update.health_check_runner points at the host helper
 php bin/update.php provision
 php bin/update.php prepare --version=0.1.0-alpha.4 --offline
-# Note plan.id from JSON stdout
 php bin/update.php apply --plan=upd-0.1.0-alpha.4-<suffix>
 php bin/update.php status
 test -f docs/UPDATE_MARKER.txt
@@ -71,8 +97,8 @@ test -f resources/update/.uat-release-marker
 
 ## Forced failure and recovery
 
-1. Build or import a signed package whose `app/Application.php` throws in the constructor (see `UpdateBundleFactory::healthFailureFiles` pattern in tests).
-2. Place it under `storage/updates/inbox/import/<version>/` with `SecDesk-<version>.zip`, `manifest.json`, `manifest.json.sig`.
+1. Import a signed package whose `app/Application.php` throws in the constructor.
+2. Place under `storage/updates/inbox/import/<version>/`.
 3. Run:
 
 ```bash
@@ -80,29 +106,16 @@ php bin/update.php prepare --version=<fail-version> --offline
 php bin/update.php apply --plan=<plan-id>
 ```
 
-Expected: `Update failed and was rolled back`. Confirm `app/Application.php` and `config.app.version` restored.
-
-4. If the journal is stuck mid-apply:
+Expected: `Update failed and was rolled back`.
 
 ```bash
 php bin/update.php recover
-```
-
-5. Manual rollback after a **successful** update:
-
-```bash
-php bin/update.php rollback --confirm
+php bin/update.php rollback --confirm   # after a successful update only
 ```
 
 ## MariaDB
 
-MariaDB apply/rollback remains **disabled** until verified:
-
-```text
-MariaDB apply/rollback is disabled until verified on a disposable host.
-```
-
-Override only on a disposable host: `SECDESK_ALLOW_MARIADB_UPDATE=1`.
+Disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` on a disposable host only).
 
 ## Dispose
 

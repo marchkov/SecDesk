@@ -20,7 +20,8 @@ Alpha.3 is the first release with the signed updater. Deploy it once with the sa
 5. **Privileged workspace** — confirm the app is not under a runtime-writable parent (see `docs/updater.md` deployment containment; do not auto-chmod aaPanel `/www/wwwroot`). Then as the deploy user:
    ```bash
    # config: update.runtime_user = PHP-FPM pool user (e.g. secdesk-www)
-   # config: update.health_check_runner = '/usr/local/libexec/secdesk-health-runner'
+   # config: update.health_check_allow_sudo = true
+   # config: update.health_check_php = '/usr/bin/php'  # matches sudoers
    php bin/update.php provision
    chown -R deploy:www var/secdesk-update
    chmod 750 var/secdesk-update
@@ -28,7 +29,7 @@ Alpha.3 is the first release with the signed updater. Deploy it once with the sa
    chmod 640 var/secdesk-update/maintenance.json
    chmod 750 var/secdesk-update/tools/*.php
    ```
-6. **Health-check runner** — install the setuid helper from `resources/update/secdesk-health-runner.c` as root (see `docs/updater.md`). Deploy must not receive unrestricted sudo/php.
+6. **Health-check sudoers** — install `resources/update/secdesk-health-sudoers.almalinux.example` (see `docs/updater.md` § AlmaLinux). No unrestricted sudo; no generic setuid.
 7. Confirm `php bin/update.php status` is read-only, recovery engine exists under `var/secdesk-update/tools/recovery-engine.php`, and later releases use prepare + `php bin/update.php apply --plan=...`.
 
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
