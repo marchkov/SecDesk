@@ -7,10 +7,11 @@ namespace SecDesk\Update;
 use RuntimeException;
 
 /**
- * Shared/exclusive gate so updates can drain in-flight application writers.
+ * Shared/exclusive gate for draining in-flight requests (including GET/session writers).
  *
- * Application mutating paths should acquire a shared lock (non-blocking prefer).
- * The updater acquires an exclusive lock after enabling maintenance.
+ * The lock file must be pre-provisioned by the deploy identity with a stable inode and
+ * mode that allows the runtime (PHP-FPM) identity to open it read-only for LOCK_SH.
+ * Runtime must never create or truncate this file.
  */
 final class WriterGate
 {
@@ -24,9 +25,30 @@ final class WriterGate
     ) {
     }
 
+    /**
+     * Deploy-only: create writers.lock with group-readable mode for the runtime group.
+     */
+    public static function provision(string $lockPath, int $mode = 0660): void
+    {
+        $dir = dirname($lockPath);
+        PathGuard::assertSafeDirectory($dir, true, 0750);
+        if (is_link($lockPath)) {
+            throw new RuntimeException('Writer lock must not be a symlink.');
+        }
+        if (!is_file($lockPath)) {
+            $tmp = $lockPath . '.provision-' . bin2hex(random_bytes(8));
+            if (file_put_contents($tmp, "secdesk-writers-lock\n") === false || !rename($tmp, $lockPath)) {
+                @unlink($tmp);
+                throw new RuntimeException('Unable to provision writer lock.');
+            }
+        }
+        chmod($lockPath, $mode);
+        // Keep a stable inode: never unlink/recreate during normal operation.
+    }
+
     public function acquireShared(int $timeoutSeconds = 5): void
     {
-        $this->open();
+        $this->openShared();
         $deadline = time() + max(0, $timeoutSeconds);
         do {
             if (flock($this->handle, LOCK_SH | LOCK_NB)) {
@@ -40,7 +62,7 @@ final class WriterGate
 
     public function acquireExclusive(int $drainSeconds = 15): void
     {
-        $this->open();
+        $this->openExclusive();
         $deadline = time() + max(1, $drainSeconds);
         do {
             if (flock($this->handle, LOCK_EX | LOCK_NB)) {
@@ -52,15 +74,36 @@ final class WriterGate
         throw new RuntimeException('Timed out draining application writers for exclusive update lock.');
     }
 
+    /**
+     * Reuse an already-held exclusive gate (automatic rollback under apply).
+     */
+    public static function fromHeldExclusive(self $held): self
+    {
+        if (!$held->isExclusive() || $held->handle === null) {
+            throw new RuntimeException('Cannot wrap an unheld exclusive writer gate.');
+        }
+        $wrapper = new self($held->lockPath);
+        $wrapper->handle = $held->handle;
+        $wrapper->exclusive = true;
+        // Wrapper does not own/close the handle.
+        $wrapper->ownsHandle = false;
+        return $wrapper;
+    }
+
+    private bool $ownsHandle = true;
+
     public function release(): void
     {
         if ($this->handle === null) {
             return;
         }
-        flock($this->handle, LOCK_UN);
-        fclose($this->handle);
+        if ($this->ownsHandle) {
+            flock($this->handle, LOCK_UN);
+            fclose($this->handle);
+        }
         $this->handle = null;
         $this->exclusive = false;
+        $this->ownsHandle = true;
     }
 
     public function isExclusive(): bool
@@ -68,26 +111,51 @@ final class WriterGate
         return $this->exclusive;
     }
 
+    public function isHeld(): bool
+    {
+        return $this->handle !== null;
+    }
+
     /** @return resource */
-    private function open()
+    private function openShared()
     {
         if ($this->handle !== null) {
             return $this->handle;
         }
-        $dir = dirname($this->lockPath);
-        PathGuard::assertSafeDirectory($dir, true, 0750);
-        if (!is_file($this->lockPath)) {
-            touch($this->lockPath);
-            chmod($this->lockPath, 0640);
+        if (!is_file($this->lockPath) || is_link($this->lockPath)) {
+            throw new RuntimeException(
+                'Writer lock is not provisioned. Deploy must run: php bin/update.php provision'
+            );
         }
-        if (is_link($this->lockPath)) {
-            throw new RuntimeException('Writer lock path must not be a symlink.');
-        }
-        $handle = fopen($this->lockPath, 'c+');
+        PathGuard::assertNoSymlinkAncestors($this->lockPath);
+        // Read-only open so PHP-FPM never needs write permission on the privileged lock.
+        $handle = fopen($this->lockPath, 'r');
         if ($handle === false) {
-            throw new RuntimeException('Unable to open writer gate lock.');
+            throw new RuntimeException(
+                'Unable to open writer lock for shared access (check group readability for runtime user).'
+            );
         }
         $this->handle = $handle;
+        $this->ownsHandle = true;
+        return $handle;
+    }
+
+    /** @return resource */
+    private function openExclusive()
+    {
+        if ($this->handle !== null) {
+            return $this->handle;
+        }
+        if (!is_file($this->lockPath) || is_link($this->lockPath)) {
+            throw new RuntimeException('Writer lock is not provisioned for exclusive drain.');
+        }
+        PathGuard::assertNoSymlinkAncestors($this->lockPath);
+        $handle = fopen($this->lockPath, 'r+');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to open writer lock exclusively (deploy identity required).');
+        }
+        $this->handle = $handle;
+        $this->ownsHandle = true;
         return $handle;
     }
 

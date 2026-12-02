@@ -133,15 +133,17 @@ final class FoundationHarness
     private function mirrorProject(string $target): void
     {
         $src = dirname(__DIR__, 2);
-        foreach (['app', 'database', 'lang', 'bin', 'docs'] as $dir) {
-            $this->copyTree($src . '/' . $dir, $target . '/' . $dir);
+        foreach (['app', 'database', 'lang', 'bin', 'docs', 'resources'] as $dir) {
+            if (is_dir($src . '/' . $dir)) {
+                $this->copyTree($src . '/' . $dir, $target . '/' . $dir);
+            }
         }
         mkdir($target . '/config', 0770, true);
         copy($src . '/config/config.example.php', $target . '/config/config.example.php');
         if (is_file($src . '/config/.htaccess')) {
             copy($src . '/config/.htaccess', $target . '/config/.htaccess');
         }
-        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public', 'var/secdesk-update'] as $dir) {
+        foreach (['storage/database', 'storage/logs', 'storage/uploads', 'storage/backups', 'storage/install', 'public'] as $dir) {
             mkdir($target . '/' . $dir, 0770, true);
         }
         if (is_file($src . '/public/index.php')) {

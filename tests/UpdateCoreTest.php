@@ -141,6 +141,7 @@ final class UpdateCoreTest extends TestCase
         $this->assertNotSame([], $releases);
 
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $fetched = $import->fetchBundle($releases[0], $factory->paths()->stagingRoot() . '/fetch');
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
@@ -205,6 +206,7 @@ final class UpdateCoreTest extends TestCase
 
         $release = $provider->listReleases('alpha')[0];
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $fetched = $provider->fetchBundle($release, $factory->paths()->stagingRoot() . '/mock');
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
@@ -364,6 +366,7 @@ final class UpdateCoreTest extends TestCase
     {
         $ctx = $this->installWithBundle();
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -390,6 +393,7 @@ final class UpdateCoreTest extends TestCase
         $this->assertIsString($originalApp);
 
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -425,6 +429,7 @@ final class UpdateCoreTest extends TestCase
             UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
         );
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -485,6 +490,7 @@ final class UpdateCoreTest extends TestCase
             UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
         );
         $factory = new UpdateServiceFactory($this->harness->root(), $ctx['config'], $ctx['pdo']);
+        $factory->provisionPrivilegedWorkspace();
         $plan = $factory->planner()->prepareFromBundle(
             $ctx['config'],
             $ctx['bundle']['zip'],
@@ -493,7 +499,14 @@ final class UpdateCoreTest extends TestCase
             'offline'
         );
         $factory->engine()->apply($ctx['config'], $plan);
+        $before = $factory->state()->read();
         $this->expectException(\RuntimeException::class);
-        $factory->rollback()->rollback($ctx['config'], warnSubsequentChanges: true, confirmDestructive: false);
+        try {
+            $factory->rollback()->rollback($ctx['config'], warnSubsequentChanges: true, confirmDestructive: false);
+        } finally {
+            $after = $factory->state()->read();
+            $this->assertSame($before['phase'] ?? null, $after['phase'] ?? null);
+        }
     }
+
 }

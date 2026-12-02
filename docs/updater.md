@@ -7,16 +7,23 @@ SecDesk updates are private-first: normal operation does not require Internet. O
 | Area | Path | Who writes |
 | --- | --- | --- |
 | Untrusted inbox | `storage/updates/inbox/` | PHP-FPM / Admin (imports + prepared packages) |
-| Web status mirror | `storage/updates/status.json` | Admin prepare + CLI mirror (never authoritative) |
-| Web maintenance mirror | `storage/updates/maintenance.json` | CLI only (HTTP gate) |
+| Web status mirror | `storage/updates/status.json` | Non-authoritative UI hint only |
 | Privileged workspace | `var/secdesk-update/` (`update.privileged_root`) | Deploy identity only |
 
-Privileged workspace holds: `update.lock`, `writers.lock`, `journal.json`, `maintenance.json`, `recovery/`, `staging/`, `extract/`, `tools/update-recover.php`, `installed-inventory.json`.
+Provision once as deploy:
 
-- PHP-FPM must **not** write the privileged root or application code.
-- Prefer a dedicated least-privilege **deploy** user (not root, not `www`).
-- Web-writable JSON is never treated as authoritative recovery state.
-- Apply always copies inbox artifacts into an exclusive trusted staging directory, then verifies and extracts **those** bytes only.
+```bash
+php bin/update.php provision
+# writers.lock mode 0660, group = PHP-FPM runtime group; deploy owns the tree
+```
+
+Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stable inode), `journal.json`, **authoritative** `maintenance.json` (0640, group-readable), `recovery/`, `staging/`, `extract/`, `tools/recovery-engine.php`, `tools/health-check.php`, `installed-inventory.json`.
+
+- PHP-FPM opens `writers.lock` **read-only** for `LOCK_SH` on every request (including GET) before bootstrap.
+- Prefer dedicated **deploy** and **runtime** users. Never run privileged PHP from `storage/`.
+- Authoritative maintenance is only under `privileged_root` (custom roots honored via `config.php`; web mirrors are not gates).
+- Single recovery engine: `resources/update/recovery-engine.php` installed into privileged `tools/`; `bin/update-recover.php` is a thin wrapper only.
+- Scope note: offline CLI apply/recovery is the supported secure core; online GitHub remains optional.
 
 ## Components
 

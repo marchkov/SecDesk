@@ -17,13 +17,17 @@ Alpha.3 is the first release with the signed updater. Deploy it once with the sa
    ```
    Expect schema version `5` (`update_history` / last-check tables). Opening Admin → Updates also applies pending migrations safely.
 4. **Public key provisioning** — install the Ed25519 public verification key at `config/keys/secdesk-release.pub` (base64). The private signing key must never be placed on the host.
-5. **Privileged workspace** — create and own `var/secdesk-update` (or `update.privileged_root`) as the deploy user; mode `0750`; PHP-FPM must not write it:
+5. **Privileged workspace** — as the deploy user:
    ```bash
-   mkdir -p var/secdesk-update
-   chown deploy:deploy var/secdesk-update
+   php bin/update.php provision
+   # Then ensure shared group with PHP-FPM for writers.lock / maintenance.json readability:
+   chown -R deploy:www-data var/secdesk-update
    chmod 750 var/secdesk-update
+   chmod 660 var/secdesk-update/writers.lock
+   chmod 640 var/secdesk-update/maintenance.json
    ```
-6. Confirm Admin → Updates loads, `php bin/update.php status` is read-only, and later releases use prepare (Admin/CLI) + `php bin/update.php apply --plan=...`.
+   Optional config: `update.deploy_user`, `update.runtime_user` for health checks via `sudo -n -u`.
+6. Confirm `php bin/update.php status` is read-only, recovery engine exists under `var/secdesk-update/tools/recovery-engine.php`, and later releases use prepare + `php bin/update.php apply --plan=...`.
 
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
 

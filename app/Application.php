@@ -83,10 +83,13 @@ final class Application
      */
     public function handle(Request $request): Response
     {
-        $writerGate = null;
+        // Gate ALL requests (including GET/session) before bootstrap when updater is provisioned.
+        $writerGate = $this->acquireWriterGateBeforeBootstrap();
         try {
+            if ($writerGate !== null) {
+                $this->assertMaintenanceClearUnderGate();
+            }
             $request = $this->bootstrap($request);
-            $writerGate = $this->acquireWriterGateIfNeeded($request);
             $response = $this->dispatch($request);
         } catch (AuthorizationException $exception) {
             $message = $exception->getMessage();
@@ -106,17 +109,14 @@ final class Application
     }
 
     /**
-     * Shared writer gate so privileged updates can drain in-flight mutating requests.
+     * Shared writer gate before bootstrap so updates can drain GET/session traffic too.
      */
-    private function acquireWriterGateIfNeeded(Request $request): ?\SecDesk\Update\WriterGate
+    private function acquireWriterGateBeforeBootstrap(): ?\SecDesk\Update\WriterGate
     {
-        $method = strtoupper($request->method());
-        if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
-            return null;
-        }
-        $privileged = (string) ($this->config['update']['privileged_root'] ?? ($this->root . '/var/secdesk-update'));
-        $lockPath = rtrim($privileged, '/\\') . '/writers.lock';
-        if (!is_dir(dirname($lockPath))) {
+        $privileged = \SecDesk\Update\MaintenanceGate::resolvePrivilegedRoot($this->root);
+        $lockPath = $privileged . '/writers.lock';
+        // Only enforce the gate once the deploy user has provisioned the updater workspace.
+        if (!is_file($lockPath)) {
             return null;
         }
         try {
@@ -124,7 +124,14 @@ final class Application
             $gate->acquireShared(3);
             return $gate;
         } catch (Throwable) {
-            // If exclusive update holds the gate, fail closed for writers.
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
+        }
+    }
+
+    private function assertMaintenanceClearUnderGate(): void
+    {
+        $status = \SecDesk\Update\MaintenanceGate::inspect($this->root);
+        if (!empty($status['enabled'])) {
             throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
         }
     }

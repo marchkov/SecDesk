@@ -26,8 +26,17 @@ final class UpdateServiceFactory
     public function paths(): UpdatePaths
     {
         $paths = new UpdatePaths($this->projectRoot, $this->config);
-        $paths->ensureDirectories();
+        $paths->ensureWebDirectories();
         return $paths;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function provisionPrivilegedWorkspace(): array
+    {
+        $paths = $this->paths();
+        return (new PrivilegedWorkspace($paths, $this->config))->provision();
     }
 
     public function verifier(): PackageVerifier
@@ -37,11 +46,7 @@ final class UpdateServiceFactory
 
     public function maintenance(): MaintenanceService
     {
-        $paths = $this->paths();
-        return new MaintenanceService(
-            $paths->privilegedMaintenancePath(),
-            $paths->webMaintenancePath(),
-        );
+        return new MaintenanceService($this->paths()->privilegedMaintenancePath());
     }
 
     public function state(): UpdateStateStore
@@ -69,7 +74,7 @@ final class UpdateServiceFactory
             new BackupService($paths->root(), $paths->backupRoot(), $paths->privilegedRoot()),
             $this->maintenance(),
             new ConfigurationMigrator($paths->root()),
-            new HealthCheckService($paths->root()),
+            new HealthCheckService($paths->root(), $paths->privilegedRoot(), $this->config),
             $this->state(),
             $this->repository(),
         );

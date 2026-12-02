@@ -2,48 +2,89 @@
 
 declare(strict_types=1);
 
-use SecDesk\Application;
-
 $root = dirname(__DIR__);
 
-// Maintenance gate before loading application code. Prefer privileged file when readable;
-// web mirror keeps the gate working during code replacement. Invalid JSON fails closed.
-$maintenanceCandidates = [
-    $root . '/var/secdesk-update/maintenance.json',
-    $root . '/storage/updates/maintenance.json',
-];
-$maintenanceEnabled = false;
-foreach ($maintenanceCandidates as $maintenanceFile) {
-    if (!is_file($maintenanceFile) || is_link($maintenanceFile)) {
-        continue;
-    }
-    $raw = file_get_contents($maintenanceFile);
-    if (!is_string($raw) || $raw === '') {
-        $maintenanceEnabled = true;
-        break;
-    }
-    $state = json_decode($raw, true);
-    if (!is_array($state) || !array_key_exists('enabled', $state)) {
-        $maintenanceEnabled = true;
-        break;
-    }
-    if (!empty($state['enabled'])) {
-        $maintenanceEnabled = true;
-        break;
+/**
+ * Resolve privileged root without autoload (survives mid-update code replacement).
+ */
+$privileged = $root . '/var/secdesk-update';
+$configFile = $root . '/config/config.php';
+if (is_file($configFile) && !is_link($configFile)) {
+    /** @var mixed $config */
+    $config = @include $configFile;
+    if (is_array($config) && isset($config['update']['privileged_root']) && is_string($config['update']['privileged_root']) && $config['update']['privileged_root'] !== '') {
+        $privileged = rtrim(str_replace('\\', '/', $config['update']['privileged_root']), '/');
     }
 }
-if ($maintenanceEnabled) {
-    $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-    $path = parse_url($uri, PHP_URL_PATH);
-    $path = is_string($path) ? $path : '/';
-    $allowed = $path === '/maintenance.php' || str_starts_with($path, '/assets/');
-    if (!$allowed) {
+
+$uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+$requestPath = parse_url($uri, PHP_URL_PATH);
+$requestPath = is_string($requestPath) ? $requestPath : '/';
+$allowedDuringMaintenance = $requestPath === '/maintenance.php' || str_starts_with($requestPath, '/assets/');
+
+/**
+ * @return array{enabled:bool}
+ */
+$readMaintenance = static function (string $privilegedRoot): array {
+    $path = $privilegedRoot . '/maintenance.json';
+    if (!is_file($path) || is_link($path)) {
+        return ['enabled' => is_dir($privilegedRoot)];
+    }
+    $raw = file_get_contents($path);
+    if (!is_string($raw) || $raw === '') {
+        return ['enabled' => true];
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !array_key_exists('enabled', $data)) {
+        return ['enabled' => true];
+    }
+    return ['enabled' => !empty($data['enabled'])];
+};
+
+$writerHandle = null;
+$lockPath = $privileged . '/writers.lock';
+if (is_file($lockPath) && !is_link($lockPath)) {
+    $writerHandle = @fopen($lockPath, 'r');
+    if ($writerHandle === false) {
+        if (!$allowedDuringMaintenance) {
+            require __DIR__ . '/maintenance.php';
+            exit;
+        }
+    } else {
+        $deadline = time() + 3;
+        $got = false;
+        do {
+            if (flock($writerHandle, LOCK_SH | LOCK_NB)) {
+                $got = true;
+                break;
+            }
+            usleep(100000);
+        } while (time() <= $deadline);
+        if (!$got) {
+            flock($writerHandle, LOCK_UN);
+            fclose($writerHandle);
+            $writerHandle = null;
+            if (!$allowedDuringMaintenance) {
+                require __DIR__ . '/maintenance.php';
+                exit;
+            }
+        }
+    }
+}
+
+try {
+    $maintenance = $readMaintenance($privileged);
+    if (!empty($maintenance['enabled']) && !$allowedDuringMaintenance) {
         require __DIR__ . '/maintenance.php';
         exit;
     }
+
+    require $root . '/vendor/autoload.php';
+    $app = new SecDesk\Application($root);
+    $app->run();
+} finally {
+    if (is_resource($writerHandle)) {
+        flock($writerHandle, LOCK_UN);
+        fclose($writerHandle);
+    }
 }
-
-require $root . '/vendor/autoload.php';
-
-$app = new Application($root);
-$app->run();

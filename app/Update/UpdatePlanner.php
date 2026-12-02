@@ -71,13 +71,10 @@ final class UpdatePlanner
         if (!is_readable($key) || is_link($key)) {
             $errors[] = 'Release public key is not provisioned: ' . $key;
         }
-        try {
-            PathGuard::assertSafeDirectory($this->paths->backupRoot(), true, 0750);
-            if (!is_writable($this->paths->backupRoot())) {
-                $errors[] = 'Backup destination is not writable.';
-            }
-        } catch (\Throwable $e) {
-            $errors[] = 'Backup destination error: ' . $e->getMessage();
+        if (!is_file($this->paths->writersLockPath()) || !is_file($this->paths->toolsRoot() . '/recovery-engine.php')) {
+            $errors[] = 'Privileged updater workspace is not provisioned (run: php bin/update.php provision).';
+        } elseif (!is_dir($this->paths->backupRoot()) || !is_writable($this->paths->backupRoot())) {
+            $errors[] = 'Backup destination is missing or not writable.';
         }
         $version = (string) ($config['app']['version'] ?? '');
         try {

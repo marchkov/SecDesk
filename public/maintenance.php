@@ -3,45 +3,50 @@
 declare(strict_types=1);
 
 /**
- * Standalone SecDesk maintenance page (independent of application code being replaced).
- * Checks privileged maintenance state first, then the web mirror. Invalid state fails closed.
+ * Standalone SecDesk maintenance page (no autoload — survives application code replacement).
+ * Reads authoritative privileged maintenance.json only.
  */
 
 $root = dirname(__DIR__);
-$candidates = [
-    $root . '/var/secdesk-update/maintenance.json',
-    $root . '/storage/updates/maintenance.json',
-];
+$privileged = $root . '/var/secdesk-update';
+$configFile = $root . '/config/config.php';
+if (is_file($configFile) && !is_link($configFile)) {
+    /** @var mixed $config */
+    $config = @include $configFile;
+    if (is_array($config) && isset($config['update']['privileged_root']) && is_string($config['update']['privileged_root']) && $config['update']['privileged_root'] !== '') {
+        $privileged = rtrim(str_replace('\\', '/', $config['update']['privileged_root']), '/');
+    }
+}
+
+$stateFile = $privileged . '/maintenance.json';
 $enabled = false;
 $reason = 'SecDesk is temporarily unavailable for maintenance.';
 $phase = null;
-$sawFile = false;
-foreach ($candidates as $stateFile) {
-    if (!is_file($stateFile) || is_link($stateFile)) {
-        continue;
+if (!is_file($stateFile) || is_link($stateFile)) {
+    if (is_dir($privileged)) {
+        $enabled = true;
+        $reason = 'Authoritative maintenance file missing (fail closed).';
+        $phase = 'fail_closed';
     }
-    $sawFile = true;
+} else {
     $raw = file_get_contents($stateFile);
     if (!is_string($raw) || $raw === '') {
         $enabled = true;
         $reason = 'Maintenance state unreadable (fail closed).';
         $phase = 'fail_closed';
-        break;
-    }
-    $data = json_decode($raw, true);
-    if (!is_array($data) || !array_key_exists('enabled', $data)) {
-        $enabled = true;
-        $reason = 'Maintenance state invalid (fail closed).';
-        $phase = 'fail_closed';
-        break;
-    }
-    if (!empty($data['enabled'])) {
-        $enabled = true;
-        if (!empty($data['reason']) && is_string($data['reason'])) {
-            $reason = $data['reason'];
+    } else {
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !array_key_exists('enabled', $data)) {
+            $enabled = true;
+            $reason = 'Maintenance state invalid (fail closed).';
+            $phase = 'fail_closed';
+        } elseif (!empty($data['enabled'])) {
+            $enabled = true;
+            if (!empty($data['reason']) && is_string($data['reason'])) {
+                $reason = $data['reason'];
+            }
+            $phase = isset($data['phase']) && is_string($data['phase']) ? $data['phase'] : null;
         }
-        $phase = isset($data['phase']) && is_string($data['phase']) ? $data['phase'] : null;
-        break;
     }
 }
 

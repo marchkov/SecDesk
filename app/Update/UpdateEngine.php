@@ -73,14 +73,14 @@ final class UpdateEngine
      * @param array<string, mixed> $config
      * @return array<string, mixed>|null
      */
-    public function recoverIfNeeded(array $config, ?UpdateLock $heldLock = null): ?array
+    public function recoverIfNeeded(array $config, ?UpdateLock $heldLock = null, ?WriterGate $heldWriterGate = null): ?array
     {
         $journal = $this->state->journal();
         if (!$journal->needsRecovery()) {
             return null;
         }
         $rollback = new RollbackService($this->paths, $this->maintenance, $this->state, $this->repository);
-        return $rollback->rollback($config, warnSubsequentChanges: false, confirmDestructive: true, heldLock: $heldLock);
+        return $rollback->recoverJournal($config, $heldLock, $heldWriterGate);
     }
 
     /**
@@ -152,18 +152,28 @@ final class UpdateEngine
             try {
                 $this->maintenance->drainWriters($writers, $drainSeconds);
             } catch (\Throwable $e) {
+                $journal->update(['phase' => RecoveryJournal::PHASE_FAILED_BEFORE_BACKUP, 'error' => $e->getMessage()]);
                 $this->maintenance->disable();
                 throw $e;
             }
 
             $journal->update(['phase' => RecoveryJournal::PHASE_BACKUP]);
             $this->maintenance->enable('SecDesk update in progress', 'backup');
-            $this->assertWritableForUpdate();
-            $previousInventory = $this->loadInstalledInventory();
-            // Close DB connections before backup/restore windows by not retaining PDO.
-            $recovery = $this->backups->createRecoveryPoint($config, $installed, $previousInventory);
-            $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
-            $this->installStandaloneRecoverTool();
+            try {
+                $this->assertWritableForUpdate();
+                $previousInventory = $this->loadInstalledInventory();
+                // Close DB connections before backup/restore windows by not retaining PDO.
+                $recovery = $this->backups->createRecoveryPoint($config, $installed, $previousInventory);
+                $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
+                (new PrivilegedWorkspace($this->paths, $config))->provision();
+            } catch (\Throwable $e) {
+                $journal->update([
+                    'phase' => RecoveryJournal::PHASE_FAILED_BEFORE_BACKUP,
+                    'error' => $e->getMessage(),
+                ]);
+                $this->maintenance->disable();
+                throw $e;
+            }
 
             $journal->update([
                 'phase' => RecoveryJournal::PHASE_APPLYING,
@@ -214,7 +224,8 @@ final class UpdateEngine
                 'recovery_id' => $recovery['id'],
                 'schema_version' => $schema,
             ];
-            // Preserve recovery identifiers after successful installation for manual rollback.
+            // Inventory + journal success before clearing maintenance (crash window → recover completes commit).
+            $this->storeInstalledInventory($manifest->files);
             $journal->write([
                 'phase' => RecoveryJournal::PHASE_SUCCEEDED,
                 'result' => $result,
@@ -237,7 +248,6 @@ final class UpdateEngine
             } catch (\Throwable) {
                 // History write must not undo a successful install.
             }
-            $this->storeInstalledInventory($manifest->files);
             $this->maintenance->disable();
             return $result;
         } catch (\Throwable $e) {
@@ -277,7 +287,8 @@ final class UpdateEngine
                     $config,
                     warnSubsequentChanges: false,
                     confirmDestructive: true,
-                    heldLock: $lock
+                    heldLock: $lock,
+                    heldWriterGate: $writers
                 );
             } catch (\Throwable $rollbackError) {
                 $this->maintenance->enable(
@@ -309,16 +320,6 @@ final class UpdateEngine
             if (!is_writable($path)) {
                 throw new RuntimeException('Insufficient permissions to update: ' . $dir);
             }
-        }
-    }
-
-    private function installStandaloneRecoverTool(): void
-    {
-        $src = $this->paths->root() . '/bin/update-recover.php';
-        $dst = $this->paths->toolsRoot() . '/update-recover.php';
-        if (is_file($src)) {
-            @copy($src, $dst);
-            @chmod($dst, 0750);
         }
     }
 

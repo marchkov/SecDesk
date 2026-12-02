@@ -7,14 +7,14 @@ namespace SecDesk\Update;
 use RuntimeException;
 
 /**
- * SecDesk-only maintenance state. Authoritative file is privileged; a web mirror
- * keeps public/index.php working during code replacement. Invalid state fails closed.
+ * SecDesk-only maintenance state.
+ * Authoritative file lives only under the privileged root (group-readable for PHP-FPM).
+ * Web-writable mirrors are never consulted and never used as a gate.
  */
 final class MaintenanceService
 {
     public function __construct(
         private readonly string $privilegedPath,
-        private readonly ?string $webMirrorPath = null,
     ) {
     }
 
@@ -51,9 +51,6 @@ final class MaintenanceService
         return $this->readAuthoritative();
     }
 
-    /**
-     * Drain in-flight writers after maintenance is enabled.
-     */
     public function drainWriters(WriterGate $gate, int $drainSeconds): void
     {
         $gate->acquireExclusive($drainSeconds);
@@ -65,9 +62,15 @@ final class MaintenanceService
     private function readAuthoritative(): array
     {
         if (!is_file($this->privilegedPath)) {
-            // Fall back to web mirror only to detect fail-closed / stuck maintenance.
-            if ($this->webMirrorPath !== null && is_file($this->webMirrorPath)) {
-                return $this->decodeFailClosed($this->webMirrorPath);
+            // Missing authoritative file while updater is expected → fail closed if parent exists.
+            $dir = dirname($this->privilegedPath);
+            if (is_dir($dir)) {
+                return [
+                    'enabled' => true,
+                    'reason' => 'Authoritative maintenance file missing (fail closed).',
+                    'phase' => 'fail_closed',
+                    'since' => gmdate('c'),
+                ];
             }
             return ['enabled' => false];
         }
@@ -119,13 +122,5 @@ final class MaintenanceService
         }
         PathGuard::writeFileVerified($this->privilegedPath, $json . "\n");
         chmod($this->privilegedPath, 0640);
-        if ($this->webMirrorPath !== null) {
-            try {
-                PathGuard::writeFileVerified($this->webMirrorPath, $json . "\n");
-                chmod($this->webMirrorPath, 0640);
-            } catch (\Throwable) {
-                // Privileged write succeeded; mirror best-effort for HTTP gate.
-            }
-        }
     }
 }

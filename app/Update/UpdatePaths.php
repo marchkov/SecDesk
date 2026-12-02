@@ -163,11 +163,11 @@ final class UpdatePaths
     }
 
     /**
-     * Ensure web inbox and privileged workspace exist with restrictive modes.
+     * Web-writable inbox only. Privileged workspace is provisioned by deploy via PrivilegedWorkspace.
      *
      * @return list<string>
      */
-    public function ensureDirectories(): array
+    public function ensureWebDirectories(): array
     {
         $created = [];
         $webDirs = [
@@ -188,20 +188,15 @@ final class UpdatePaths
             PathGuard::writeFileVerified($htaccess, "Require all denied\n");
             $created[] = $htaccess;
         }
-
-        $privDirs = [
-            $this->privilegedRoot,
-            $this->backupRoot(),
-            $this->trustedStagingRoot(),
-            $this->extractRoot(),
-            $this->toolsRoot(),
-        ];
-        foreach ($privDirs as $path) {
-            if (!is_dir($path)) {
-                PathGuard::assertSafeDirectory($path, true, 0750);
-                $created[] = $path;
-            }
-        }
         return $created;
+    }
+
+    /**
+     * @deprecated Use ensureWebDirectories() + PrivilegedWorkspace::provision().
+     * @return list<string>
+     */
+    public function ensureDirectories(): array
+    {
+        return $this->ensureWebDirectories();
     }
 }

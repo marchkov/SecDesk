@@ -18,6 +18,7 @@
 
 ### Changed
 - Privileged apply blocked for merge until review of trust-boundary fixes on PR #4.
+- Second review: pre-provisioned WriterGate (runtime read-only shared), authoritative privileged maintenance only, single recovery engine with MariaDB support, health checks under runtime identity, dual-identity Linux CI.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

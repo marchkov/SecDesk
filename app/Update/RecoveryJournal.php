@@ -16,6 +16,7 @@ final class RecoveryJournal
     public const PHASE_PREPARED = 'prepared';
     public const PHASE_DRAINING = 'draining';
     public const PHASE_BACKUP = 'backup';
+    public const PHASE_FAILED_BEFORE_BACKUP = 'failed_before_backup';
     public const PHASE_APPLYING = 'applying';
     public const PHASE_MIGRATING = 'migrating';
     public const PHASE_HEALTH = 'health';
@@ -30,6 +31,7 @@ final class RecoveryJournal
     private const MUTATING = [
         self::PHASE_DRAINING,
         self::PHASE_BACKUP,
+        self::PHASE_FAILED_BEFORE_BACKUP,
         self::PHASE_APPLYING,
         self::PHASE_MIGRATING,
         self::PHASE_HEALTH,
@@ -38,6 +40,19 @@ final class RecoveryJournal
         self::PHASE_ROLLING_BACK,
         self::PHASE_MANUAL_RECOVERY,
     ];
+
+    /** Phases that require restore from a recovery point. */
+    public function needsRestore(): bool
+    {
+        return in_array($this->phase(), [
+            self::PHASE_APPLYING,
+            self::PHASE_MIGRATING,
+            self::PHASE_HEALTH,
+            self::PHASE_FAILED_NEEDS_ROLLBACK,
+            self::PHASE_ROLLING_BACK,
+            self::PHASE_MANUAL_RECOVERY,
+        ], true);
+    }
 
     public function __construct(
         private readonly string $journalPath,

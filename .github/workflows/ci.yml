@@ -57,6 +57,16 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
+      - name: Provision dual updater identities
+        run: |
+          sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-deploy || true
+          sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-www || true
+          echo 'runner ALL=(secdesk-deploy,secdesk-www) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
+          sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
+          # Allow deploy to run health checks as runtime without password.
+          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
+          sudo chmod 440 /etc/sudoers.d/secdesk-deploy-runtime
+
       - name: PSR-12 coding standard
         run: composer cs
 
@@ -73,6 +83,8 @@ jobs:
           SECDESK_MARIADB_DATABASE: secdesk_test
           SECDESK_MARIADB_USER: secdesk_test
           SECDESK_MARIADB_PASSWORD: secdesk_test
+          SECDESK_TEST_DEPLOY_USER: secdesk-deploy
+          SECDESK_TEST_RUNTIME_USER: secdesk-www
         run: composer test
 
       - name: Secret scan (basic heuristic)

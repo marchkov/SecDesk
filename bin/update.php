@@ -6,6 +6,7 @@ declare(strict_types=1);
  * Privileged SecDesk updater CLI.
  *
  * Commands:
+ *   php bin/update.php provision
  *   php bin/update.php status
  *   php bin/update.php check [--offline]
  *   php bin/update.php prepare --version=X.Y.Z [--offline] [--allow-downgrade]
@@ -14,10 +15,10 @@ declare(strict_types=1);
  *   php bin/update.php recover
  *
  * Prefer a dedicated least-privilege deploy identity (not root, not PHP-FPM).
- * Web/PHP-FPM must not run apply/rollback/recover. Stage via Admin → Updates, then apply here.
+ * Run `provision` once after alpha.3 bootstrap. Web/PHP-FPM must not run apply/rollback/recover.
  *
- * If autoload/config/DB are broken, use bin/update-recover.php or the copy under
- * var/secdesk-update/tools/update-recover.php.
+ * If autoload is broken, use: php bin/update-recover.php --root=APP recover
+ * (executes only privileged_root/tools/recovery-engine.php).
  */
 
 use SecDesk\Update\PathGuard;
@@ -41,10 +42,14 @@ $command = $argv[1] ?? 'status';
 $optionArgs = array_values(array_map(static fn ($v): string => (string) $v, array_slice($argv, 2)));
 $options = parseOptions($optionArgs);
 
-// Standalone recovery path when vendor is broken.
+// Standalone recovery path when vendor is broken — privileged engine only.
 if (in_array($command, ['recover', 'rollback'], true) && !is_file($root . '/vendor/autoload.php')) {
-    require $root . '/bin/update-recover.php';
-    exit(0);
+    passthru(
+        escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/update-recover.php') . ' '
+        . implode(' ', array_map('escapeshellarg', array_slice($argv, 1))),
+        $code
+    );
+    exit(is_int($code) ? $code : 1);
 }
 
 require $root . '/vendor/autoload.php';
@@ -63,6 +68,7 @@ $paths = $factory->paths();
 
 try {
     match ($command) {
+        'provision' => cmdProvision($factory),
         'status' => cmdStatus($factory, $config),
         'check' => cmdCheck($factory, $config, $options),
         'prepare' => cmdPrepare($factory, $config, $options),
@@ -70,7 +76,7 @@ try {
         'rollback' => cmdRollback($factory, $config, $options),
         'recover' => cmdRecover($factory, $config),
         default => throw new InvalidArgumentException(
-            "Unknown command '{$command}'. Use status|check|prepare|apply|rollback|recover."
+            "Unknown command '{$command}'. Use provision|status|check|prepare|apply|rollback|recover."
         ),
     };
     exit(0);
@@ -93,6 +99,17 @@ function parseOptions(array $args): array
         }
     }
     return $out;
+}
+
+function cmdProvision(UpdateServiceFactory $factory): void
+{
+    $created = $factory->provisionPrivilegedWorkspace();
+    fwrite(STDOUT, json_encode([
+        'status' => 'provisioned',
+        'privileged_root' => $factory->paths()->privilegedRoot(),
+        'created' => $created,
+        'note' => 'Ensure writers.lock is group-readable by the PHP-FPM runtime user (mode 0660, shared group).',
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
 }
 
 /**

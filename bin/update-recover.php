@@ -3,14 +3,10 @@
 declare(strict_types=1);
 
 /**
- * Standalone recovery helper that does not require vendor/autoload, valid config, or a working DB
- * beyond optional MariaDB client tools. Prefer:
- *   php var/secdesk-update/tools/update-recover.php --root=/path/to/app
- * Copied into the privileged tools directory at the start of each apply.
+ * Thin wrapper that ONLY executes the independently installed privileged recovery engine.
+ * Never embeds an alternate recovery implementation and never runs engines from storage/.
  *
- * Commands:
- *   php bin/update-recover.php --root=APP status
- *   php bin/update-recover.php --root=APP rollback --confirm
+ *   php bin/update-recover.php --root=APP [--privileged-root=PRIV] status|recover|rollback --confirm
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -29,161 +25,51 @@ foreach (array_slice($argv, 1) as $arg) {
     }
 }
 
-$root = isset($options['root']) && is_string($options['root']) ? rtrim($options['root'], '/\\') : dirname(__DIR__);
+$root = isset($options['root']) && is_string($options['root'])
+    ? rtrim($options['root'], '/\\')
+    : dirname(__DIR__);
+
 $privileged = isset($options['privileged-root']) && is_string($options['privileged-root'])
     ? rtrim($options['privileged-root'], '/\\')
-    : $root . '/var/secdesk-update';
-$journalPath = $privileged . '/journal.json';
-$maintenancePath = $privileged . '/maintenance.json';
-$webMaintenance = $root . '/storage/updates/maintenance.json';
+    : ((getenv('SECDESK_PRIVILEGED_ROOT') ?: '') !== ''
+        ? (string) getenv('SECDESK_PRIVILEGED_ROOT')
+        : $root . '/var/secdesk-update');
 
-function recover_read_json(string $path): array
-{
-    if (!is_file($path) || is_link($path)) {
-        return [];
-    }
-    $raw = file_get_contents($path);
-    if (!is_string($raw) || $raw === '') {
-        return [];
-    }
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
-}
-
-function recover_write_maintenance(string $privilegedPath, string $webPath, bool $enabled, string $reason, string $phase): void
-{
-    $payload = json_encode([
-        'enabled' => $enabled,
-        'reason' => $reason,
-        'phase' => $phase,
-        'since' => gmdate('c'),
-    ], JSON_UNESCAPED_SLASHES);
-    if (!is_string($payload)) {
-        throw new RuntimeException('encode failed');
-    }
-    foreach ([$privilegedPath, $webPath] as $path) {
-        $dir = dirname($path);
-        if (!is_dir($dir)) {
-            mkdir($dir, 0750, true);
-        }
-        $tmp = $path . '.partial';
-        file_put_contents($tmp, $payload . "\n");
-        rename($tmp, $path);
+// Honor custom privileged_root from config when readable (authoritative path resolution).
+$configFile = $root . '/config/config.php';
+if ((!isset($options['privileged-root'])) && is_file($configFile) && !is_link($configFile)) {
+    /** @var mixed $cfg */
+    $cfg = require $configFile;
+    if (is_array($cfg) && isset($cfg['update']['privileged_root']) && is_string($cfg['update']['privileged_root']) && $cfg['update']['privileged_root'] !== '') {
+        $privileged = rtrim($cfg['update']['privileged_root'], '/\\');
     }
 }
 
-function recover_extract_zip(string $zipPath, string $targetRoot): void
-{
-    $zip = new ZipArchive();
-    if ($zip->open($zipPath) !== true) {
-        throw new RuntimeException('Unable to open ' . $zipPath);
-    }
-    try {
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $name = $zip->getNameIndex($i);
-            if (!is_string($name) || str_ends_with($name, '/')) {
-                continue;
-            }
-            $posix = str_replace('\\', '/', $name);
-            if (str_contains($posix, '..') || str_starts_with($posix, '/')) {
-                throw new RuntimeException('Unsafe recovery path');
-            }
-            if (strcasecmp(basename($posix), '.user.ini') === 0 && is_file($targetRoot . '/' . $posix)) {
-                continue;
-            }
-            $dest = $targetRoot . '/' . $posix;
-            $dir = dirname($dest);
-            if (!is_dir($dir)) {
-                mkdir($dir, 0750, true);
-            }
-            $in = $zip->getStream($name);
-            $out = fopen($dest, 'wb');
-            if ($in === false || $out === false) {
-                throw new RuntimeException('restore stream failed');
-            }
-            stream_copy_to_stream($in, $out);
-            fclose($in);
-            fclose($out);
-        }
-    } finally {
-        $zip->close();
-    }
-}
-
-try {
-    $journal = recover_read_json($journalPath);
-    if ($command === 'status') {
-        fwrite(STDOUT, json_encode([
-            'root' => $root,
-            'privileged_root' => $privileged,
-            'journal' => $journal,
-            'maintenance' => recover_read_json($maintenancePath),
-        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
-        exit(0);
-    }
-    if ($command === 'recover') {
-        $command = 'rollback';
-        $options['confirm'] = true;
-    }
-    if ($command !== 'rollback') {
-        throw new InvalidArgumentException('Use status|rollback|recover');
-    }
-    if (empty($options['confirm'])) {
-        throw new RuntimeException('Standalone rollback requires --confirm');
-    }
-    $recoveryPath = (string) ($journal['recovery_path'] ?? '');
-    $recoveryId = (string) ($journal['recovery_id'] ?? '');
-    if ($recoveryPath === '' && $recoveryId !== '') {
-        $recoveryPath = $privileged . '/recovery/' . $recoveryId;
-    }
-    if ($recoveryPath === '' || !is_dir($recoveryPath)) {
-        recover_write_maintenance($maintenancePath, $webMaintenance, true, 'Recovery point missing', 'manual_recovery');
-        throw new RuntimeException('Recovery point not found');
-    }
-    $meta = recover_read_json($recoveryPath . '/meta.json');
-    if ($meta === []) {
-        throw new RuntimeException('meta.json missing');
-    }
-    recover_write_maintenance($maintenancePath, $webMaintenance, true, 'Standalone rollback in progress', 'rollback');
-    recover_extract_zip($recoveryPath . '/application.zip', $root);
-    if (!copy($recoveryPath . '/config.php', $root . '/config/config.php')) {
-        throw new RuntimeException('config restore failed');
-    }
-    recover_extract_zip($recoveryPath . '/storage.zip', $root);
-
-    $driver = (string) ($meta['driver'] ?? 'sqlite');
-    if ($driver === 'sqlite') {
-        /** @var mixed $cfg */
-        $cfg = require $root . '/config/config.php';
-        $dbPath = is_array($cfg) ? (string) ($cfg['database']['sqlite']['path'] ?? '') : '';
-        if ($dbPath === '') {
-            throw new RuntimeException('sqlite path missing');
-        }
-        foreach ([$dbPath, $dbPath . '-wal', $dbPath . '-shm'] as $f) {
-            if (is_file($f)) {
-                unlink($f);
-            }
-        }
-        if (!copy($recoveryPath . '/database.sqlite', $dbPath)) {
-            throw new RuntimeException('sqlite restore failed');
-        }
-    } else {
-        fwrite(STDERR, "MariaDB restore requires working config and mariadb client; run: php bin/update.php rollback --confirm\n");
-        throw new RuntimeException('Use bin/update.php for MariaDB rollback when possible');
-    }
-
-    $tmpJournal = [
-        'phase' => 'rolled_back',
-        'recovery_id' => $meta['id'] ?? $recoveryId,
-        'recovery_path' => $recoveryPath,
-        'updated_at' => gmdate('c'),
-        'result' => ['status' => 'rolled_back', 'via' => 'update-recover.php'],
-    ];
-    file_put_contents($journalPath, json_encode($tmpJournal, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-    recover_write_maintenance($maintenancePath, $webMaintenance, false, '', '');
-    fwrite(STDOUT, json_encode($tmpJournal, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
-    exit(0);
-} catch (Throwable $e) {
-    fwrite(STDERR, 'ERROR: ' . $e->getMessage() . PHP_EOL);
+$engine = $privileged . '/tools/recovery-engine.php';
+$posix = str_replace('\\', '/', $engine);
+if (str_contains($posix, '/storage/') || !is_file($engine) || is_link($engine)) {
+    fwrite(STDERR, "ERROR: Privileged recovery engine missing. As deploy user run: php bin/update.php provision\n");
     exit(1);
 }
+
+$args = [
+    PHP_BINARY,
+    $engine,
+    '--root=' . $root,
+    '--privileged-root=' . $privileged,
+    $command,
+];
+foreach ($options as $key => $value) {
+    if (in_array($key, ['root', 'privileged-root'], true)) {
+        continue;
+    }
+    $args[] = is_bool($value) ? ('--' . $key) : ('--' . $key . '=' . $value);
+}
+
+$descriptor = [0 => STDIN, 1 => STDOUT, 2 => STDERR];
+$process = proc_open($args, $descriptor, $pipes, $root);
+if (!is_resource($process)) {
+    fwrite(STDERR, "ERROR: Unable to start recovery engine\n");
+    exit(1);
+}
+exit(proc_close($process));

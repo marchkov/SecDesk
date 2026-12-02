@@ -7,12 +7,15 @@ namespace SecDesk\Update;
 use RuntimeException;
 
 /**
- * Post-install health checks executed in a fresh PHP subprocess against the new tree.
+ * Post-install health checks via the privileged tools/health-check.php script,
+ * executed under the configured application runtime identity when possible.
  */
 final class HealthCheckService
 {
     public function __construct(
         private readonly string $projectRoot,
+        private readonly string $privilegedRoot,
+        private readonly array $config = [],
     ) {
     }
 
@@ -22,97 +25,18 @@ final class HealthCheckService
      */
     public function verify(array $config, string $expectedVersion, int $expectedSchemaVersion): array
     {
-        $script = <<<'PHP'
-<?php
-declare(strict_types=1);
-$root = $argv[1] ?? '';
-$expectedVersion = $argv[2] ?? '';
-$expectedSchema = (int) ($argv[3] ?? 0);
-if ($root === '' || !is_dir($root)) {
-    fwrite(STDERR, "invalid root\n");
-    exit(2);
-}
-$autoload = $root . '/vendor/autoload.php';
-if (!is_file($autoload)) {
-    fwrite(STDERR, "autoload missing\n");
-    exit(3);
-}
-require $autoload;
-$configFile = $root . '/config/config.php';
-if (!is_file($configFile)) {
-    fwrite(STDERR, "config missing\n");
-    exit(4);
-}
-/** @var mixed $config */
-$config = require $configFile;
-if (!is_array($config)) {
-    fwrite(STDERR, "config invalid\n");
-    exit(5);
-}
-$version = (string) ($config['app']['version'] ?? '');
-if ($version !== $expectedVersion) {
-    fwrite(STDERR, "version mismatch\n");
-    exit(6);
-}
-foreach (['app/Application.php', 'public/index.php', 'config/config.php'] as $relative) {
-    $path = $root . '/' . $relative;
-    $lint = [];
-    $code = 0;
-    exec(escapeshellarg(PHP_BINARY) . ' -l ' . escapeshellarg($path) . ' 2>&1', $lint, $code);
-    if ($code !== 0) {
-        fwrite(STDERR, "syntax failed $relative\n");
-        exit(7);
-    }
-}
-$pdo = (new SecDesk\Database\ConnectionFactory())->createFromConfig($config);
-$pdo->query('SELECT 1')?->fetchColumn();
-$migrations = SecDesk\Database\MigrationManager::fromProjectRoot($root);
-$driver = (string) ($config['database']['driver'] ?? 'sqlite');
-$current = $migrations->currentVersion($pdo);
-if ($current < $expectedSchema) {
-    fwrite(STDERR, "schema behind\n");
-    exit(8);
-}
-$migrations->verifyApplied($pdo, $migrations->loadMigrations($driver));
-if (!class_exists(SecDesk\Application::class)) {
-    fwrite(STDERR, "application class missing\n");
-    exit(9);
-}
-// Actual bootstrap smoke: construct Application without run() to avoid HTTP side effects.
-$app = new SecDesk\Application($root);
-if (!$app instanceof SecDesk\Application) {
-    fwrite(STDERR, "bootstrap failed\n");
-    exit(10);
-}
-// Runtime permission probe using the current process identity (deploy or app user when configured).
-$probe = $root . '/storage/logs/.health-probe-' . getmypid();
-if (@file_put_contents($probe, 'ok') === false) {
-    fwrite(STDERR, "storage not writable by runtime identity\n");
-    exit(11);
-}
-@unlink($probe);
-fwrite(STDOUT, json_encode([
-    'passed' => ['autoload','php_syntax','app_version','database_connectivity','schema_version','bootstrap','runtime_permissions'],
-]) . "\n");
-exit(0);
-PHP;
-
-        $tmp = $this->projectRoot . '/storage/logs/health-check-' . bin2hex(random_bytes(4)) . '.php';
-        if (file_put_contents($tmp, $script) === false) {
-            // Prefer privileged temp if storage not writable yet.
-            $tmp = sys_get_temp_dir() . '/secdesk-health-' . bin2hex(random_bytes(4)) . '.php';
-            if (file_put_contents($tmp, $script) === false) {
-                throw new RuntimeException('Unable to write health-check script.');
-            }
+        $script = $this->privilegedRoot . '/tools/health-check.php';
+        $posix = str_replace('\\', '/', $script);
+        if (str_contains($posix, '/storage/') || !is_file($script) || is_link($script)) {
+            throw new RuntimeException(
+                'Privileged health-check script missing. Run: php bin/update.php provision'
+            );
         }
+        PathGuard::assertNoSymlinkAncestors($script);
 
-        $cmd = [
-            PHP_BINARY,
-            $tmp,
-            $this->projectRoot,
-            $expectedVersion,
-            (string) $expectedSchemaVersion,
-        ];
+        $runtimeUser = (string) ($config['update']['runtime_user'] ?? ($this->config['update']['runtime_user'] ?? ''));
+        $cmd = $this->buildCommand($script, $expectedVersion, $expectedSchemaVersion, $runtimeUser);
+
         $descriptor = [
             0 => ['pipe', 'r'],
             1 => ['pipe', 'w'],
@@ -120,7 +44,6 @@ PHP;
         ];
         $process = proc_open($cmd, $descriptor, $pipes, $this->projectRoot);
         if (!is_resource($process)) {
-            @unlink($tmp);
             throw new RuntimeException('Unable to start health-check subprocess.');
         }
         fclose($pipes[0]);
@@ -129,7 +52,6 @@ PHP;
         fclose($pipes[1]);
         fclose($pipes[2]);
         $code = proc_close($process);
-        @unlink($tmp);
         if ($code !== 0) {
             throw new RuntimeException('Health check subprocess failed: ' . trim($stderr !== '' ? $stderr : $stdout));
         }
@@ -140,5 +62,35 @@ PHP;
         /** @var list<string> $passed */
         $passed = array_values(array_filter($decoded['passed'], static fn ($v): bool => is_string($v)));
         return $passed;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function buildCommand(
+        string $script,
+        string $expectedVersion,
+        int $expectedSchemaVersion,
+        string $runtimeUser,
+    ): array {
+        $phpArgs = [
+            PHP_BINARY,
+            $script,
+            $this->projectRoot,
+            $expectedVersion,
+            (string) $expectedSchemaVersion,
+            $runtimeUser,
+        ];
+        if ($runtimeUser === '') {
+            return $phpArgs;
+        }
+        if (function_exists('posix_geteuid') && function_exists('posix_getpwnam')) {
+            $pw = posix_getpwnam($runtimeUser);
+            if (is_array($pw) && (int) $pw['uid'] === (int) posix_geteuid()) {
+                return $phpArgs;
+            }
+        }
+        // Switch to runtime identity without password (deploy sudoers must allow).
+        return array_merge(['sudo', '-n', '-u', $runtimeUser, '--'], $phpArgs);
     }
 }
