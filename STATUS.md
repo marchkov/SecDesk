@@ -21,6 +21,12 @@ Implemented:
 - `composer test` — 76 tests, 310 assertions; 7 skipped (MariaDB not configured locally)
 - `composer phpstan` — OK
 - `composer cs` — OK
+- `composer audit --locked` — no advisories
+
+### CI (PR #3 / HEAD `e6cee93`)
+- Quality PHP 8.4: OK (76 tests, 420 assertions) — https://github.com/marchkov/SecDesk/actions/runs/46929150310
+- Quality PHP 8.5: OK (76 tests, 420 assertions)
+- Release package workflow: pass
 
 ### Not done
 - Merge / publish / tag (await technical review)
@@ -28,4 +34,4 @@ Implemented:
 - 0.1.0-alpha.3 updater; 0.2.0 Nessus Import
 
 ## Next
-Technical review of PR; then owner UAT behind Cloudflare Full (strict).
+Technical review of PR https://github.com/marchkov/SecDesk/pull/3; then owner UAT behind Cloudflare Full (strict).
