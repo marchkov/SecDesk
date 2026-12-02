@@ -38,8 +38,13 @@ final class UpdatePlanner
      * @param array<string, mixed> $config
      * @return list<string>
      */
-    public function preflight(array $config, ?int $packageBytes = null, ?ReleaseManifest $manifest = null): array
-    {
+    public function preflight(
+        array $config,
+        ?int $packageBytes = null,
+        ?ReleaseManifest $manifest = null,
+        bool $checkLockAvailability = true,
+    ): array {
+
         $errors = [];
         if (version_compare(PHP_VERSION, '8.4.0', '<')) {
             $errors[] = 'PHP 8.4+ is required.';
@@ -88,22 +93,26 @@ final class UpdatePlanner
                 $errors[] = 'PHP version below signed compatibility.min_php.';
             }
         }
-        $lock = new UpdateLock($this->paths->lockPath());
-        try {
-            // Detect existing exclusive lock without holding it permanently.
-            $probe = fopen($this->paths->lockPath(), 'c+');
-            if (is_resource($probe)) {
-                if (!flock($probe, LOCK_EX | LOCK_NB)) {
-                    $errors[] = 'An update lock is already held.';
-                } else {
-                    flock($probe, LOCK_UN);
+        if ($checkLockAvailability) {
+            try {
+                // Detect existing exclusive lock without holding it permanently.
+                // Skip when caller already holds the lock (applyLocked): a second open+LOCK_NB fails on Linux.
+                $lockPath = $this->paths->lockPath();
+                if (is_file($lockPath)) {
+                    $probe = fopen($lockPath, 'c+');
+                    if (is_resource($probe)) {
+                        if (!flock($probe, LOCK_EX | LOCK_NB)) {
+                            $errors[] = 'An update lock is already held.';
+                        } else {
+                            flock($probe, LOCK_UN);
+                        }
+                        fclose($probe);
+                    }
                 }
-                fclose($probe);
+            } catch (\Throwable) {
+                // ignore probe failures; apply will enforce
             }
-        } catch (\Throwable) {
-            // ignore probe failures; apply will enforce
         }
-        unset($lock);
         return $errors;
     }
 

@@ -118,7 +118,9 @@ final class UpdateEngine
 
         $errors = (new UpdatePlanner($this->paths, $this->verifier))->preflight(
             $config,
-            (int) (filesize($package) ?: 0)
+            (int) (filesize($package) ?: 0),
+            null,
+            false,
         );
         if ($errors !== []) {
             throw new RuntimeException('Privileged preflight failed: ' . implode(' ', $errors));

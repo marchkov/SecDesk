@@ -78,6 +78,15 @@ final class UpdateIdentityLinuxTest extends TestCase
         $import->importUploadedFiles($bundle['zip'], $bundle['manifest'], $bundle['signature'], '0.1.0-alpha.3');
 
         $priv = $harness->root() . '/var/secdesk-update';
+        // Materialize vendor so chown/chmod do not leave deploy unable to read a runner-owned symlink target.
+        $vendor = $harness->root() . '/vendor';
+        if (is_link($vendor)) {
+            $this->runAs('root', 'rm -f ' . escapeshellarg($vendor));
+            $this->runAs(
+                'root',
+                'cp -a ' . escapeshellarg(dirname(__DIR__) . '/vendor') . ' ' . escapeshellarg($vendor)
+            );
+        }
         // Own the harness by deploy; strip group-write so runtime cannot rename/replace via parents.
         $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($harness->root()));
         $this->runAs('root', 'chmod -R u+rwX,g-w,o-w ' . escapeshellarg($harness->root()));

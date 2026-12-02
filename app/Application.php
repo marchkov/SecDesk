@@ -83,9 +83,10 @@ final class Application
      */
     public function handle(Request $request): Response
     {
-        // Gate ALL requests (including GET/session) before bootstrap when updater is provisioned.
-        $writerGate = $this->acquireWriterGateBeforeBootstrap();
+        $writerGate = null;
         try {
+            // Gate ALL requests (including GET/session) before bootstrap when updater is provisioned.
+            $writerGate = $this->acquireWriterGateBeforeBootstrap();
             if ($writerGate !== null) {
                 $this->assertMaintenanceClearUnderGate();
             }
