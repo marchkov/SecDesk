@@ -1,28 +1,35 @@
 # Current status
 Date: 2026-12-02
-Current phase: Phase 0 accepted; starting 0.1.0 Foundation (`0.1.0-alpha.1`).
+Current phase: 0.1.0 Foundation (`0.1.0-alpha.1`) on `feature/installer-auth-foundation` (PR https://github.com/marchkov/SecDesk/pull/2).
+Latest focus: PHP 8.5 compatibility (CI matrix 8.4+8.5; keep minimum 8.4).
 
-## Phase 0 acceptance
-- Technical review of PR #1 complete for commit `82a2864e8912956b2b4a5e9bfb86f9b6d028e082`.
-- Verified CI: https://github.com/marchkov/SecDesk/actions/runs/46898851353
-- Technical acceptance recorded on PR #1.
-- Owner approval granted to mark Phase 0 complete and merge PR #1.
-
-## Agreed
-Product scope, technology stack, dual database portability, Nessus-first and Wazuh-ready design, review workflow.
+## Phase 0
+Accepted and merged (PR #1).
 
 ## Implemented
-Phase 0 project foundation (skeleton, Composer/PSR-4, ConnectionFactory, CI, dual-engine smoke tests, secure baseline). See merged PR #1.
+- Foundation installer/auth/RBAC/migrations/i18n/themes.
+- Final review + targeted security fixes (PDO `array_replace`, remote MariaDB TLS verify, installer HTTPS before credential UI).
+- PHP 8.5 compatibility: CI matrix PHP 8.4 and 8.5; MariaDB TLS options via `Pdo\Mysql::ATTR_*`; docs updated for PHP 8.5 / Apache-FPM / aaPanel / SQLite / HTTPS target (`https://secdesk.marchkov.cz/`, DocumentRoot `public/`).
 
-## In progress
-0.1.0 Foundation on `feature/installer-auth-foundation`: installer, auth/RBAC, paired migrations, localization/themes, admin UI.
+## Not accepted yet
+0.1.0 checkbox remains unchecked until technical acceptance + owner testing.
 
-## Not started
+## Out of scope
 Nessus import, vulnerability management, Wazuh, portable DB wizard.
 
-## Blockers / open questions
-- Actual Wazuh deployment/version, confirmed network CIDRs, exact deployment environment, retention policy.
-- License still undecided.
+## Verified locally (PHP 8.5 compatibility changes)
+- `composer validate --strict` — OK
+- `composer test` — 58 tests, 274 assertions; 7 skipped (MariaDB not configured locally); PHP 8.4.28
+- `composer phpstan` — OK
+- `composer cs` — OK
+- `composer audit --locked` — no advisories
+- Dependency check: `composer why-not php 8.5` — no blocking packages (`php: ^8.4` already allows 8.5)
+
+## CI (PR #2 / HEAD `f521c08`)
+- Push run: https://github.com/marchkov/SecDesk/actions/runs/46919413470 — success
+  - Quality (PHP 8.4): OK (58 tests, 384 assertions) — PHP 8.4.28
+  - Quality (PHP 8.5): OK (58 tests, 384 assertions) — PHP 8.5.13
+- PR run: https://github.com/marchkov/SecDesk/actions/runs/46919430100 — success (PHP 8.4 + 8.5)
 
 ## Next
-Implement and open PR for 0.1.0-alpha.1 Foundation. Do not mark 0.1.0 accepted before technical review and owner testing. Do not start 0.2.0.
+Technical acceptance of PR #2. Do not merge/release/start 0.2.0 until accepted.

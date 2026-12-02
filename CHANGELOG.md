@@ -1,19 +1,28 @@
 # Changelog
 ## Unreleased
 
-### Added
-- Phase 0 project foundation: directory skeleton, Composer PSR-4 autoloading, PHP 8.4 constraint.
-- Development tooling: PHPUnit, PHPStan (level 8), PHPCS (PSR-12).
-- GitHub Actions CI for coding standards, static analysis, and SQLite/MariaDB smoke tests.
-- `config/config.example.php` and `SecDesk\Database\ConnectionFactory` for dual-engine PDO bootstrap.
-- `docs/development.md` with local setup, web-server guidance and quality commands.
+### Fixed
+- Foundation review (PR #2): installer SQLite probe no longer creates the target DB; session-bound installer state; hashed admin passwords; stable flock; atomic last-admin protection; HTTPS fail-closed with explicit trusted proxies; portable login-attempt PDO placeholders; body-only secrets/CSRF; hashed session IDs; per-user theme preferences; migration checksum verification.
+- Final review: destructive MariaDB tests require disposable `secdesk_test`/`secdesk_ci` DB + dedicated user + explicit opt-in; per-user locale switcher; independent theme/locale updates; authenticated `theme-boot` lock; username `utf8mb4_bin` parity; HTTPS-required setup secrets unless explicitly allowed; session `user_id` ownership; SQLite symlink rejection.
+- Targeted security: PDO options merged with `array_replace` (integer `PDO::ATTR_*` keys preserved); remote MariaDB forces certificate verification and verifies negotiated TLS; installer requires HTTPS before any credential UI including the setup token; empty/HTTP application URLs no longer silently disable production HTTPS cookie policy.
 
 ### Changed
-- Database parity tests now exercise SQLite and MariaDB exclusively through `ConnectionFactory::createFromConfig()`.
-- PDO engine extensions are conditional (`suggest` + runtime validation) instead of hard-requiring `ext-pdo_sqlite`.
-- Storage Git rules use deny-by-default allowlisting; Apache `.htaccess` uses 2.4 `Require` syntax only.
-- SQLite connections set `PRAGMA synchronous = FULL` in addition to WAL/foreign_keys/busy_timeout.
+- CI quality matrix now runs on PHP 8.4 and PHP 8.5 (full SQLite + MariaDB suite on both); minimum supported PHP remains 8.4.
+- MariaDB PDO TLS options use `Pdo\Mysql::ATTR_*` to avoid PHP 8.5 deprecation of `PDO::MYSQL_ATTR_*`.
+- Default application theme is now Dark (Bootstrap 5.3 `data-bs-theme`), including installer and login.
+- Theme and language switchers available before and after login; per-user preferences; administrator defaults remain in settings.
+- Reduced custom CSS to neutral Bootstrap-based styling (no gradient backgrounds).
+- Production HTTPS/session Secure cookies fail closed (no silent downgrade).
+
+### Added
+- 0.1.0-alpha.1 Foundation: web installer, local authentication, RBAC, admin user/settings/audit/database pages.
+- Paired SQLite/MariaDB foundation migrations, MigrationManager, dialect adapters, MariaDB TLS/DSN validation.
+- Migration `002_default_dark_theme` (insert-if-missing; preserves explicit preferences).
+- Migration `003_user_preferences` (`preferred_theme` / `preferred_locale`).
+- Migration `004_username_binary_parity` (MariaDB `utf8mb4_bin` for `username_normalized`).
+- Czech/English localization and light/dark themes with persistent preferences.
+- Docs: `docs/installation.md`, `docs/authentication.md`, `docs/deployment.md`.
 
 ### Notes
-- No application features (installer, auth, imports, integrations) are released yet.
-- CI basic secret scan is a shallow heuristic; see `docs/development.md`.
+- No Nessus import, Wazuh, or portable database wizard yet.
+- 0.1.0 is not accepted until technical review and owner testing.

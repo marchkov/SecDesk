@@ -10,3 +10,6 @@ if (!is_file($autoload)) {
 }
 
 require $autoload;
+
+// Surface PHP 8.5+ deprecations during the test suite (CI fails via failOnDeprecation).
+error_reporting(E_ALL);

@@ -21,6 +21,7 @@ jobs:
       matrix:
         php:
           - '8.4'
+          - '8.5'
 
     services:
       mariadb:
@@ -28,8 +29,8 @@ jobs:
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: secdesk_test
-          MYSQL_USER: secdesk
-          MYSQL_PASSWORD: secdesk
+          MYSQL_USER: secdesk_test
+          MYSQL_PASSWORD: secdesk_test
         ports:
           - 3306:3306
         options: >-
@@ -65,11 +66,13 @@ jobs:
       - name: PHPUnit (SQLite + MariaDB via ConnectionFactory)
         env:
           SECDESK_REQUIRE_MARIADB: '1'
+          SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS: '1'
+          SECDESK_ALLOW_INSECURE_INSTALL: '1'
           SECDESK_MARIADB_HOST: 127.0.0.1
           SECDESK_MARIADB_PORT: '3306'
           SECDESK_MARIADB_DATABASE: secdesk_test
-          SECDESK_MARIADB_USER: secdesk
-          SECDESK_MARIADB_PASSWORD: secdesk
+          SECDESK_MARIADB_USER: secdesk_test
+          SECDESK_MARIADB_PASSWORD: secdesk_test
         run: composer test
 
       - name: Secret scan (basic heuristic)

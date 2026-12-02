@@ -62,6 +62,7 @@ final class SmokeTest extends TestCase
         $this->assertStringContainsString('!/storage/uploads/.gitkeep', $gitignore);
         $this->assertStringContainsString('!/storage/backups/.gitkeep', $gitignore);
         $this->assertStringContainsString('!/storage/logs/.gitkeep', $gitignore);
-        $this->assertStringContainsString('!tests/fixtures/**/*', $gitignore);
+        $this->assertStringContainsString('!/storage/install/.gitkeep', $gitignore);
+        $this->assertStringContainsString('!tests/fixtures/.gitkeep', $gitignore);
     }
 }

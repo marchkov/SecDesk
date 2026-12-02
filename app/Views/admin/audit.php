@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+/** @var callable(string, array<string, scalar|null>=): string $t */
+/** @var callable(?string): string $e */
+/** @var list<array<string, mixed>> $entries */
+?>
+<div class="sd-card">
+    <h1 class="h3"><?= $e($t('audit.title')) ?></h1>
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead>
+            <tr>
+                <th>UTC</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>IP</th>
+            </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($entries as $entry): ?>
+                <tr>
+                    <td><?= $e((string) $entry['created_at']) ?></td>
+                    <td><?= $e((string) ($entry['actor_username'] ?? '-')) ?></td>
+                    <td><?= $e((string) $entry['action']) ?></td>
+                    <td><?= $e(trim((string) ($entry['target_type'] ?? '') . ' ' . (string) ($entry['target_id'] ?? ''))) ?></td>
+                    <td><?= $e((string) ($entry['ip_address'] ?? '')) ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>

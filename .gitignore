@@ -25,6 +25,8 @@ auth.json
 !/storage/backups/.gitkeep
 !/storage/logs/
 !/storage/logs/.gitkeep
+!/storage/install/
+!/storage/install/.gitkeep
 
 # Databases and sidecar / dump files (versioned migrations under database/ remain tracked)
 *.sqlite
@@ -44,8 +46,8 @@ auth.json
 *.7z
 *.log
 *.csv
-!tests/fixtures/**/*
-!tests/fixtures/**/*.csv
+# Synthetic fixtures only — keep exceptions explicit as fixtures are added
+!tests/fixtures/.gitkeep
 
 # Temporary / OS / editor files
 *.tmp
