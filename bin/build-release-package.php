@@ -7,7 +7,12 @@ use SecDesk\Services\ReleasePackageBuilder;
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
 
-if ($argc > 1 && in_array($argv[1], ['-h', '--help'], true)) {
+/** @var list<string> $argv */
+$argv = isset($_SERVER['argv']) && is_array($_SERVER['argv'])
+    ? array_values(array_map(static fn (mixed $v): string => (string) $v, $_SERVER['argv']))
+    : [];
+
+if (isset($argv[1]) && in_array($argv[1], ['-h', '--help'], true)) {
     fwrite(STDOUT, "Usage: php bin/build-release-package.php [version] [output-dir]\n");
     exit(0);
 }
