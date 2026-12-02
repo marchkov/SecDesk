@@ -62,6 +62,10 @@ final class Https
      */
     public static function requireSecureCookies(array $appConfig, array $securityConfig, bool $https): void
     {
+        if (!empty($securityConfig['allow_insecure_install'])) {
+            return;
+        }
+
         $env = (string) ($appConfig['env'] ?? 'local');
         $cookieSecure = (bool) ($securityConfig['cookie_secure'] ?? true);
         $requireHttps = (bool) ($securityConfig['require_https'] ?? ($env === 'production'));

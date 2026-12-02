@@ -138,8 +138,10 @@ final class ConnectionFactory
             $database
         );
 
+        $remote = !$this->isLocalHost($host);
         $this->assertRemoteTlsConfigured($host, $mariadb);
-        $options = array_merge($this->defaultOptions(), $this->mariadbSslOptions($mariadb));
+        // array_replace keeps integer PDO attribute keys; array_merge would reindex them.
+        $options = self::mergePdoOptions($this->defaultOptions(), $this->mariadbSslOptions($mariadb, $remote));
 
         try {
             $pdo = new PDO($dsn, $username, $password, $options);
@@ -147,11 +149,27 @@ final class ConnectionFactory
             throw new RuntimeException('Unable to connect to MariaDB.', 0, $exception);
         }
 
+        if ($remote) {
+            $this->assertNegotiatedTls($pdo);
+        }
+
         $pdo->exec("SET time_zone = '+00:00'");
         $pdo->exec('SET NAMES utf8mb4');
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 
         return $pdo;
+    }
+
+    /**
+     * Merge PDO constructor options without reindexing integer attribute keys.
+     *
+     * @param array<int, mixed> $base
+     * @param array<int, mixed> $overlay
+     * @return array<int, mixed>
+     */
+    public static function mergePdoOptions(array $base, array $overlay): array
+    {
+        return array_replace($base, $overlay);
     }
 
     /**
@@ -170,7 +188,7 @@ final class ConnectionFactory
      * @param array<string, mixed> $mariadb
      * @return array<int, mixed>
      */
-    private function mariadbSslOptions(array $mariadb): array
+    private function mariadbSslOptions(array $mariadb, bool $remote): array
     {
         $options = [];
 
@@ -178,6 +196,9 @@ final class ConnectionFactory
         if ($sslCa !== null && $sslCa !== '') {
             if (!is_string($sslCa)) {
                 throw new InvalidArgumentException('MariaDB ssl_ca must be a string path.');
+            }
+            if (!is_file($sslCa)) {
+                throw new InvalidArgumentException('MariaDB ssl_ca file does not exist.');
             }
             $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
         }
@@ -187,6 +208,9 @@ final class ConnectionFactory
             if (!is_string($sslCert)) {
                 throw new InvalidArgumentException('MariaDB ssl_cert must be a string path.');
             }
+            if (!is_file($sslCert)) {
+                throw new InvalidArgumentException('MariaDB ssl_cert file does not exist.');
+            }
             $options[PDO::MYSQL_ATTR_SSL_CERT] = $sslCert;
         }
 
@@ -195,10 +219,16 @@ final class ConnectionFactory
             if (!is_string($sslKey)) {
                 throw new InvalidArgumentException('MariaDB ssl_key must be a string path.');
             }
+            if (!is_file($sslKey)) {
+                throw new InvalidArgumentException('MariaDB ssl_key file does not exist.');
+            }
             $options[PDO::MYSQL_ATTR_SSL_KEY] = $sslKey;
         }
 
-        if (array_key_exists('ssl_verify', $mariadb)) {
+        if ($remote) {
+            // Remote connections always verify the server certificate.
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
+        } elseif (array_key_exists('ssl_verify', $mariadb)) {
             $verify = $mariadb['ssl_verify'];
             if (!is_bool($verify)) {
                 throw new InvalidArgumentException('MariaDB ssl_verify must be a boolean.');
@@ -207,6 +237,24 @@ final class ConnectionFactory
         }
 
         return $options;
+    }
+
+    private function isLocalHost(string $host): bool
+    {
+        return in_array(strtolower($host), ['127.0.0.1', 'localhost', '::1'], true);
+    }
+
+    private function assertNegotiatedTls(PDO $pdo): void
+    {
+        $statement = $pdo->query("SHOW STATUS LIKE 'Ssl_cipher'");
+        if ($statement === false) {
+            throw new RuntimeException('Unable to verify MariaDB TLS negotiation.');
+        }
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $cipher = is_array($row) ? (string) ($row['Value'] ?? '') : '';
+        if ($cipher === '') {
+            throw new RuntimeException('MariaDB connection did not negotiate TLS (empty Ssl_cipher).');
+        }
     }
 
     /**
@@ -246,13 +294,15 @@ final class ConnectionFactory
      */
     private function assertRemoteTlsConfigured(string $host, array $mariadb): void
     {
-        $normalized = strtolower($host);
-        if (in_array($normalized, ['127.0.0.1', 'localhost', '::1'], true)) {
+        if ($this->isLocalHost($host)) {
             return;
         }
         $sslCa = $mariadb['ssl_ca'] ?? null;
         if (!is_string($sslCa) || $sslCa === '') {
             throw new InvalidArgumentException('Remote MariaDB connections require ssl_ca for verified TLS.');
+        }
+        if (!is_file($sslCa)) {
+            throw new InvalidArgumentException('MariaDB ssl_ca file does not exist.');
         }
         $verify = $mariadb['ssl_verify'] ?? true;
         if ($verify !== true) {

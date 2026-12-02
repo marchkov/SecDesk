@@ -34,7 +34,9 @@ After success, `storage/install/installed.lock` is written and the setup token i
 
 ## Transport security for setup secrets
 
-Administrator passwords and MariaDB credentials are accepted only over HTTPS, unless local development explicitly enables `security.allow_insecure_install` or `SECDESK_ALLOW_INSECURE_INSTALL=1`.
+HTTPS is required before the installer renders or processes any credential form, including the initial setup token. HTTP is allowed only when isolated local development explicitly enables `security.allow_insecure_install` or `SECDESK_ALLOW_INSECURE_INSTALL=1`.
+
+Production `cookie_secure` / `require_https` are never derived solely from the application URL entered in the installer. Empty or HTTP URLs do not silently disable HTTPS enforcement; only the explicit insecure-local flag may relax those settings for development.
 
 ## Concurrency and recovery
 
@@ -46,4 +48,4 @@ Administrator passwords and MariaDB credentials are accepted only over HTTPS, un
 
 ## MariaDB TLS
 
-Remote MariaDB hosts require `ssl_ca` and `ssl_verify=true`. Localhost/`127.0.0.1`/`::1` may omit TLS for development.
+Remote MariaDB hosts require `ssl_ca` and `ssl_verify=true`. Certificate verification is always enabled for remote hosts, and SecDesk checks that TLS was actually negotiated (`Ssl_cipher`). Localhost/`127.0.0.1`/`::1` may omit TLS for development. PDO connection options are merged with `array_replace` so integer `PDO::ATTR_*` keys are preserved.

@@ -74,7 +74,8 @@ final class FoundationHarness
                 'url' => 'http://127.0.0.1',
             ],
         ];
-        $installer->finalize($state);
+        // Test harness uses HTTP; explicit insecure-local flag required (never derived from URL alone).
+        $installer->finalize($state, true);
         /** @var array<string, mixed> $config */
         $config = require $this->root . '/config/config.php';
         $pdo = (new ConnectionFactory())->createFromConfig($config);
@@ -117,7 +118,7 @@ final class FoundationHarness
                 'url' => 'http://127.0.0.1',
             ],
         ];
-        $installer->finalize($state);
+        $installer->finalize($state, true);
         /** @var array<string, mixed> $config */
         $config = require $this->root . '/config/config.php';
         $pdo = (new ConnectionFactory())->createFromConfig($config);

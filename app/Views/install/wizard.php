@@ -9,6 +9,8 @@ declare(strict_types=1);
 /** @var list<string> $errors */
 /** @var list<array{id:string,ok:bool,label:string}> $requirements */
 /** @var list<array{path:string,ok:bool}> $permissions */
+/** @var bool $transport_blocked */
+$transportBlocked = !empty($transport_blocked);
 $labels = [
     1 => $t('install.welcome'),
     2 => $t('install.requirements'),
@@ -21,11 +23,18 @@ $labels = [
 ];
 ?>
 <div class="sd-card">
-    <p class="text-muted"><?= $e($labels[$step] ?? '') ?> (<?= (int) $step ?>/8)</p>
+    <?php if ($transportBlocked): ?>
+        <p class="text-muted"><?= $e($t('install.title')) ?></p>
+    <?php else: ?>
+        <p class="text-muted"><?= $e($labels[$step] ?? '') ?> (<?= (int) $step ?>/8)</p>
+    <?php endif; ?>
     <?php foreach ($errors as $error): ?>
         <div class="alert alert-danger"><?= $e($error) ?></div>
     <?php endforeach; ?>
 
+    <?php if ($transportBlocked): ?>
+        <p class="mb-0">Enable HTTPS for this host, or set <code>SECDESK_ALLOW_INSECURE_INSTALL=1</code> only for isolated local development.</p>
+    <?php else: ?>
     <form method="post" action="/install" autocomplete="off">
         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
 
@@ -116,4 +125,5 @@ $labels = [
             </button>
         </div>
     </form>
+    <?php endif; ?>
 </div>

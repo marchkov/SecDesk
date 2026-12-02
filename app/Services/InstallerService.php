@@ -325,7 +325,7 @@ final class InstallerService
     /**
      * @param array<string, mixed> $state
      */
-    public function finalize(array $state): void
+    public function finalize(array $state, bool $allowInsecureInstall = false): void
     {
         $this->acquireConcurrencyLock();
         // Recheck under lock to avoid races with a concurrent installer.
@@ -393,7 +393,7 @@ final class InstallerService
         $settings->set('app.theme', (string) ($app['theme'] ?? 'dark'));
         $settings->set('app.installed_at', Clock::nowUtcString());
 
-        $config = $this->buildConfig($database, $app);
+        $config = $this->buildConfig($database, $app, $allowInsecureInstall);
         $this->configWriter->writeAtomically($config);
 
         $this->ensureInstallDir();
@@ -412,15 +412,15 @@ final class InstallerService
      * @param array<string, mixed> $app
      * @return array<string, mixed>
      */
-    private function buildConfig(array $database, array $app): array
+    private function buildConfig(array $database, array $app, bool $allowInsecureInstall = false): array
     {
         $example = require $this->root . '/config/config.example.php';
         if (!is_array($example)) {
             $example = [];
         }
         $url = (string) ($app['url'] ?? $example['app']['url'] ?? '');
-        $https = str_starts_with(strtolower($url), 'https://');
-        $example['app']['env'] = $https ? 'production' : 'local';
+        $urlIsHttps = str_starts_with(strtolower($url), 'https://');
+
         $example['app']['debug'] = false;
         $example['app']['url'] = $url;
         $example['app']['locale'] = (string) ($app['locale'] ?? 'cs');
@@ -428,9 +428,23 @@ final class InstallerService
         $example['app']['theme'] = (string) ($app['theme'] ?? 'dark');
         $example['app']['version'] = '0.1.0-alpha.1';
         $example['database'] = $database;
-        $example['security']['cookie_secure'] = $https;
-        $example['security']['require_https'] = $https;
         $example['security']['trusted_proxies'] = [];
+
+        // Production HTTPS policy is never derived solely from the entered URL.
+        // Empty or HTTP URLs must not silently disable cookie_secure / require_https.
+        $example['security']['cookie_secure'] = true;
+        $example['security']['require_https'] = true;
+        $example['security']['allow_insecure_install'] = false;
+        $example['app']['env'] = $urlIsHttps ? 'production' : 'local';
+
+        if ($allowInsecureInstall) {
+            // Explicit isolated local development only.
+            $example['app']['env'] = 'local';
+            $example['security']['allow_insecure_install'] = true;
+            $example['security']['cookie_secure'] = false;
+            $example['security']['require_https'] = false;
+        }
+
         return $example;
     }
 

@@ -36,6 +36,13 @@ final class InstallController
 
         $this->installer->recoverInterrupted();
 
+        // HTTPS required before rendering or processing any setup credential form (including token).
+        try {
+            $this->installer->assertSecureTransportForSecrets($this->https, $this->allowInsecureInstall);
+        } catch (Throwable $exception) {
+            return $this->transportBlockedPage($this->safeMessage($exception));
+        }
+
         $authorized = !empty($_SESSION['setup_token_ok']);
         $state = $authorized ? $this->installer->readSessionState() : ['step' => 1, 'authorized' => false];
         $step = $authorized ? (int) ($state['step'] ?? 2) : 1;
@@ -187,7 +194,7 @@ final class InstallController
                 $state['step'] = 8;
                 break;
             case 8:
-                $this->installer->finalize($state);
+                $this->installer->finalize($state, $this->allowInsecureInstall);
                 $this->installer->clearSessionState();
                 return Response::redirect('/login');
             default:
@@ -229,6 +236,24 @@ final class InstallController
             'csrf' => $this->csrf->token(),
             'requirements' => $step >= 2 ? $this->installer->phpRequirementChecks() : [],
             'permissions' => $step >= 3 ? $this->installer->permissionChecks() : [],
+            'transport_blocked' => false,
+            'authUser' => null,
+            'theme' => Theme::normalize($_SESSION['theme'] ?? null),
+            'locale' => $this->translator->locale(),
+            'title' => $this->translator->get('install.title'),
+        ], 'layouts/install'));
+    }
+
+    private function transportBlockedPage(string $message): Response
+    {
+        return Response::html($this->view->render('install/wizard', [
+            'step' => 0,
+            'state' => ['step' => 0],
+            'errors' => [$message],
+            'csrf' => $this->csrf->token(),
+            'requirements' => [],
+            'permissions' => [],
+            'transport_blocked' => true,
             'authUser' => null,
             'theme' => Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
@@ -239,6 +264,10 @@ final class InstallController
     private function safeMessage(Throwable $exception): string
     {
         $message = $exception->getMessage();
+        // Transport policy messages must surface before generic credential redaction.
+        if (str_starts_with($message, 'HTTPS is required')) {
+            return $message;
+        }
         $lower = strtolower($message);
         if (str_contains($lower, 'password') || str_contains($lower, 'sqlstate') || str_contains($lower, 'credentials')) {
             return 'Database configuration failed. Check settings and try again.';
@@ -256,7 +285,6 @@ final class InstallController
             || str_starts_with($message, 'Unsupported')
             || str_starts_with($message, 'Cannot')
             || str_starts_with($message, 'Application is already')
-            || str_starts_with($message, 'HTTPS is required')
         ) {
             return $message;
         }
