@@ -1,6 +1,5 @@
-# Deny direct web access to private storage.
+# Secondary safety measure: deny direct web access to private storage.
+# DocumentRoot must still point to public/; never expose storage/ as a URL path.
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>
-
-Deny from all

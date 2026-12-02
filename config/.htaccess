@@ -1,6 +1,5 @@
-# Deny direct web access to configuration files.
+# Secondary safety measure: deny direct web access to configuration files.
+# DocumentRoot must still point to public/; never expose config/ as a URL path.
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>
-
-Deny from all

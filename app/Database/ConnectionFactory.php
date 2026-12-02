@@ -11,6 +11,9 @@ use RuntimeException;
 
 /**
  * Creates PDO connections for SQLite and MariaDB with shared secure defaults.
+ *
+ * PDO itself is mandatory. Individual PDO drivers are required only for the
+ * selected database engine (sqlite → pdo_sqlite, mariadb → pdo_mysql).
  */
 final class ConnectionFactory
 {
@@ -48,15 +51,23 @@ final class ConnectionFactory
             throw new InvalidArgumentException('SQLite path is not configured.');
         }
 
+        $this->assertPdoDriverAvailable('sqlite', 'pdo_sqlite');
+
         $directory = dirname($path);
         if (!is_dir($directory) && !mkdir($directory, 0770, true) && !is_dir($directory)) {
             throw new RuntimeException(sprintf('Unable to create SQLite directory "%s".', $directory));
         }
 
-        $pdo = new PDO('sqlite:' . $path, null, null, $this->defaultOptions());
+        try {
+            $pdo = new PDO('sqlite:' . $path, null, null, $this->defaultOptions());
+        } catch (PDOException $exception) {
+            throw new RuntimeException('Unable to connect to SQLite.', 0, $exception);
+        }
+
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 5000');
         $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA synchronous = FULL');
 
         return $pdo;
     }
@@ -77,6 +88,8 @@ final class ConnectionFactory
             ? $mariadb['charset']
             : 'utf8mb4';
 
+        $this->assertPdoDriverAvailable('mysql', 'pdo_mysql');
+
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=%s',
             $host,
@@ -86,10 +99,15 @@ final class ConnectionFactory
         );
 
         try {
-            return new PDO($dsn, $username, $password, $this->defaultOptions());
+            $pdo = new PDO($dsn, $username, $password, $this->defaultOptions());
         } catch (PDOException $exception) {
             throw new RuntimeException('Unable to connect to MariaDB.', 0, $exception);
         }
+
+        $pdo->exec('SET NAMES ' . $pdo->quote($charset));
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+        return $pdo;
     }
 
     /**
@@ -102,6 +120,17 @@ final class ConnectionFactory
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ];
+    }
+
+    private function assertPdoDriverAvailable(string $pdoDriver, string $extensionName): void
+    {
+        if (!in_array($pdoDriver, PDO::getAvailableDrivers(), true)) {
+            throw new RuntimeException(sprintf(
+                'PDO driver "%s" is not available. Enable the %s extension for this database engine.',
+                $pdoDriver,
+                $extensionName
+            ));
+        }
     }
 
     /**

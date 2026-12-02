@@ -1,13 +1,6 @@
-# Document root should point to /public in production.
-# This root rule blocks accidental exposure if the host serves the repo root.
+# Secondary safety measure only.
+# DocumentRoot must point to public/. Private directories must never be web-accessible.
+# See docs/development.md (Web server configuration).
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>
-
-Deny from all
-
-<Files "README.md">
-    <IfModule mod_authz_core.c>
-        Require all denied
-    </IfModule>
-</Files>

@@ -8,8 +8,7 @@
         "ext-json": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
-        "ext-pdo": "*",
-        "ext-pdo_sqlite": "*"
+        "ext-pdo": "*"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
@@ -18,7 +17,9 @@
     },
     "suggest": {
         "ext-curl": "Required for future Wazuh API integration",
-        "ext-pdo_mysql": "Required when using MariaDB"
+        "ext-pdo_mysql": "Required when database.driver is mariadb",
+        "ext-pdo_sqlite": "Required when database.driver is sqlite (default)",
+        "ext-sqlite3": "Recommended alongside pdo_sqlite for local SQLite tooling"
     },
     "autoload": {
         "psr-4": {

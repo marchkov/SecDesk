@@ -62,17 +62,21 @@ jobs:
       - name: Static analysis (PHPStan)
         run: composer phpstan
 
-      - name: PHPUnit (SQLite + MariaDB)
+      - name: PHPUnit (SQLite + MariaDB via ConnectionFactory)
         env:
-          SECDESK_MARIADB_DSN: mysql:host=127.0.0.1;port=3306;dbname=secdesk_test;charset=utf8mb4
+          SECDESK_REQUIRE_MARIADB: '1'
+          SECDESK_MARIADB_HOST: 127.0.0.1
+          SECDESK_MARIADB_PORT: '3306'
+          SECDESK_MARIADB_DATABASE: secdesk_test
           SECDESK_MARIADB_USER: secdesk
           SECDESK_MARIADB_PASSWORD: secdesk
         run: composer test
 
-      - name: Secret scan (basic)
+      - name: Secret scan (basic heuristic)
         run: |
+          echo 'NOTE: This scan is a shallow heuristic only; see docs/development.md.'
           if git grep -I -nE '(BEGIN (RSA |OPENSSH )?PRIVATE KEY|AKIA[0-9A-Z]{16}|password\s*=\s*['\''\"][^'\''\"]{8,})' \
-            -- ':!.github/workflows/ci.yml' ':!CHANGELOG.md' ':!STATUS.md'; then
+            -- ':!.github/workflows/ci.yml' ':!CHANGELOG.md' ':!STATUS.md' ':!docs/development.md'; then
             echo 'Potential secret material detected in tracked files.'
             exit 1
           fi

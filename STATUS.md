@@ -1,21 +1,19 @@
 # Current status
 Date: 2026-12-02
-Current phase: Phase 0 — project foundation (implementation branch pending review).
-Branch: `feature/project-foundation` (PR to `main`).
+Current phase: Phase 0 — project foundation (review fixes on PR #1; pending acceptance).
+Branch: `feature/project-foundation` (PR https://github.com/marchkov/SecDesk/pull/1).
 
 ## Agreed
 Product scope, technology stack, dual database portability, Nessus-first and Wazuh-ready design, review workflow.
+Architecture and project structure from commit `e8cb898` accepted; CI run `46897970143` was green. Review fixes required before Phase 0 acceptance.
 
 ## Implemented (this branch)
-- Minimal MVC directory skeleton (`public/`, `app/*`, `config/`, `database/{sqlite,mariadb}/migrations`, `storage/`, `bin/`, `tests/`).
-- Composer project with PHP ^8.4, PSR-4 autoload (`SecDesk\\` → `app/`).
-- Dev tooling: PHPUnit 11, PHPStan level 8, PHPCS PSR-12.
-- Secure config template (`config/config.example.php`); runtime `config/config.php` gitignored.
-- `ConnectionFactory` for SQLite/MariaDB PDO bootstrap defaults (WAL/foreign_keys/busy_timeout; exception mode; no emulate prepares).
-- GitHub Actions CI (PHP 8.4, PHPCS, PHPStan, PHPUnit with SQLite + MariaDB service, basic secret scan).
-- Smoke tests (autoload, config shape, directory layout, SQLite PDO; MariaDB when DSN env is set).
-- `.gitignore` / `.gitattributes` hardened for secrets, databases, storage contents, scanner artifacts and LF normalization.
-- Development notes in `docs/development.md`.
+- Minimal MVC directory skeleton, Composer PSR-4, PHP ^8.4, PHPUnit/PHPStan/PHPCS, GitHub Actions CI.
+- `ConnectionFactory` dual-engine bootstrap with runtime PDO driver checks; SQLite pragmas include `synchronous=FULL`.
+- Database parity smoke tests for SQLite and MariaDB through `createFromConfig()` (CRUD, transactions, FK, UTF-8 Czech, invalid config).
+- Composer no longer hard-requires `ext-pdo_sqlite`; engine drivers are conditional/`suggest`.
+- Storage Git deny-by-default allowlist; Apache 2.4-only `.htaccess` denies; web-server DocumentRoot docs.
+- Documented CI secret-scan limitations.
 
 ## Not implemented (explicitly out of Phase 0 scope)
 - Web installer, auth/RBAC, schema migrations content, business logic.
@@ -25,31 +23,28 @@ Product scope, technology stack, dual database portability, Nessus-first and Waz
 ## Phase 0 criteria
 | Criterion | Status | Evidence |
 | --- | --- | --- |
-| Documentation and agent rules present | Done (prior) | Root docs + `.cursor/rules/secdesk.mdc` |
-| Minimal project skeleton | Done | Directories listed above |
+| Documentation and agent rules present | Done | Root docs + `.cursor/rules/secdesk.mdc` |
+| Minimal project skeleton | Done | Directory layout |
 | Composer + PSR-4 | Done | `composer.json` / `composer.lock` |
-| PHP 8.4 constraint | Done | `composer.json` / CI matrix |
-| PSR-12 tooling | Done | `phpcs.xml`, CI step |
-| PHPUnit + smoke test | Done | `tests/SmokeTest.php` |
-| PHPStan | Done | `phpstan.neon`, CI step |
-| GitHub Actions CI | Done | `.github/workflows/ci.yml` |
-| SQLite + MariaDB test wiring | Partial locally / Done in CI design | Local MariaDB skipped (no DSN); CI service configured |
-| Secure configuration baseline | Done | example config, gitignore, deny `.htaccess` |
-| No secrets / real infra data in Git | Done locally | gitignore + secret scan step; PR review still required |
-| Installer / auth / Nessus / Wazuh | Not in scope | Deferred to later milestones |
+| PHP 8.4 constraint | Done | `composer.json` / CI |
+| PSR-12 / PHPStan / PHPUnit | Done | Tooling + CI |
+| SQLite + MariaDB via ConnectionFactory | Done (verify in CI) | `tests/DatabaseConnectionTest.php` |
+| Secure config / storage / Apache baseline | Done | example config, gitignore, Apache 2.4 htaccess |
+| No secrets / real infra data in Git | Done locally | gitignore + heuristic scan; review still required |
+| Phase 0 acceptance checkbox | Unchecked | Awaiting technical acceptance after review fixes |
+| Installer / auth / Nessus / Wazuh | Not in scope | Deferred |
 
-## Verified locally (this branch)
-- `composer test` → OK (5 tests, 27 assertions, 1 skipped: MariaDB DSN unset)
-- `composer phpstan` → OK (level 8, no errors)
-- `composer cs` → OK (PSR-12)
+## Verified locally (review-fix commit)
 - `composer validate --strict` → OK
-- MariaDB smoke path not executed on the developer workstation (no local MariaDB). Expected to run in GitHub Actions.
+- `composer test` → OK (11 tests, 53 assertions, 1 skipped: MariaDB unset locally)
+- `composer phpstan` → OK
+- `composer cs` → OK
+- MariaDB parity is required in CI (`SECDESK_REQUIRE_MARIADB=1` + structured host/db/user env).
 
 ## Blockers / open questions
 - Actual Wazuh deployment/version, confirmed network CIDRs, exact deployment environment, retention policy.
-- License still undecided (`composer.json` uses `proprietary` placeholder).
-- Required PHP extension checklist for the future installer is not frozen beyond current Composer `require`/`suggest`.
-- None of the above blocks Phase 0 skeleton review.
+- License still undecided (`proprietary` placeholder).
+- None blocks Phase 0 acceptance once CI is green on the review-fix commit.
 
 ## Next
-Owner/technical review of Phase 0 PR. Do not start 0.1.0 (installer/auth/migrations) until Phase 0 is accepted.
+Technical acceptance of PR #1 after CI verification. Do not start 0.1.0 until Phase 0 is accepted. Do not merge without owner approval.

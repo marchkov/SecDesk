@@ -6,27 +6,59 @@
 /.env
 /.env.*
 !/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+auth.json
 
-# Private runtime storage (keep directory placeholders via .gitkeep)
-/storage/database/*
+# Private runtime storage: deny-by-default, allowlist placeholders only
+/storage/**
+!/storage/.htaccess
+!/storage/database/
 !/storage/database/.gitkeep
-/storage/uploads/*
+!/storage/uploads/
 !/storage/uploads/.gitkeep
-/storage/backups/*
+!/storage/backups/
 !/storage/backups/.gitkeep
-/storage/logs/*
+!/storage/logs/
 !/storage/logs/.gitkeep
 
-# Databases and scanner artifacts
+# Databases and sidecar / dump files (versioned migrations under database/ remain tracked)
 *.sqlite
 *.sqlite-*
 *.db
 *.db-*
+*.sql.gz
+*.dump
+
+# Scanner reports and bulk exports (only synthetic tests/fixtures may be committed)
 *.nessus
+*.nessus.xml
 *.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
 *.log
 *.csv
+!tests/fixtures/**/*
 !tests/fixtures/**/*.csv
+
+# Temporary / OS / editor files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+/.idea/
+/.vscode/
 
 # Local PHP runtime overrides (never commit)
 /php.ini
@@ -37,12 +69,3 @@
 /.phpstan.cache/
 /.phpcs-cache
 phpcs.xml.cache
-
-# OS / IDE noise
-Thumbs.db
-Desktop.ini
-.DS_Store
-/.idea/
-/.vscode/
-*.swp
-*.swo

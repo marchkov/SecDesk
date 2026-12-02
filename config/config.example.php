@@ -21,6 +21,7 @@ return [
 
     'database' => [
         // Supported drivers: sqlite | mariadb
+        // Enable only the matching PDO extension (pdo_sqlite or pdo_mysql).
         'driver' => 'sqlite',
         'sqlite' => [
             'path' => __DIR__ . '/../storage/database/secdesk.sqlite',

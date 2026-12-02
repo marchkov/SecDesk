@@ -6,7 +6,7 @@ Read [CONTEXT.md](CONTEXT.md), [AGENTS.md](AGENTS.md), [ROADMAP.md](ROADMAP.md),
 
 ## Current state
 
-Phase 0 project foundation is in progress: Composer/PSR-4 skeleton, dual-database migration folders, CI, and smoke tests. Installer, authentication, Nessus import and Wazuh integration are not implemented yet.
+Phase 0 project foundation is under review (PR #1): Composer/PSR-4 skeleton, dual-database migration folders, CI, and ConnectionFactory parity smoke tests. Installer, authentication, Nessus import and Wazuh integration are not implemented yet. Serve only `public/` as DocumentRoot.
 
 ## Quick start (developers)
 
