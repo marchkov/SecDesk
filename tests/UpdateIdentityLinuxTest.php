@@ -138,12 +138,12 @@ final class UpdateIdentityLinuxTest extends TestCase
             );
             $this->assertSame(1, $writeProbe['code'], 'runtime must not write ' . $path);
         }
+        $probe = $harness->root() . '/storage/logs/.runtime-write-probe';
         $storageWrite = $this->runAs(
             $runtime,
-            'php -r ' . escapeshellarg(
-                '$p=' . var_export($harness->root() . '/storage/logs/.runtime-write-probe', true) . ';'
-                . 'exit(@file_put_contents($p,"ok")===false?1:0);'
-            )
+            'umask 007; touch ' . escapeshellarg($probe) . ' && test -w ' . escapeshellarg($probe)
+            . ' || (ls -la ' . escapeshellarg($harness->root() . '/storage')
+            . ' ' . escapeshellarg($harness->root() . '/storage/logs') . '; exit 1)'
         );
         $this->assertSame(0, $storageWrite['code'], 'runtime must write application storage: ' . $storageWrite['output']);
 

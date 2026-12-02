@@ -56,8 +56,16 @@ final class DualIdentityLayout
         $storage = $root . '/storage';
         if (is_dir($storage)) {
             // Runtime needs WAL/upload/log write via group, never world.
-            self::sudo('chmod -R ug+rwX,o-rwx ' . escapeshellarg($storage));
+            self::sudo('chown -R ' . $qDeploy . ':' . $qRuntime . ' ' . escapeshellarg($storage));
+            self::sudo('chmod -R u+rwX,g+rwX,o-rwx ' . escapeshellarg($storage));
             // setgid so deploy-created DB/WAL inherit the runtime group.
+            foreach (['', '/database', '/logs', '/uploads', '/backups', '/install', '/updates'] as $sub) {
+                $dir = $storage . $sub;
+                if (is_dir($dir)) {
+                    self::sudo('chmod 2770 ' . escapeshellarg($dir));
+                }
+            }
+            // Nested update inbox dirs also need group write for runtime imports.
             self::sudo(
                 'find ' . escapeshellarg($storage)
                 . ' -type d -exec chmod 2770 {} +'
