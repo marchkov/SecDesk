@@ -205,12 +205,14 @@ For remote MariaDB, configure TLS verification including organization CA when re
 
 Certificate verification for remote databases fails closed. See `SECURITY.md`.
 
-## Future updates (online and offline)
+## Updates (online and offline)
 
-The planned updater (0.1.0-alpha.3+) must support:
+See `docs/updater.md`. Summary:
 
-1. Online: private GitHub Releases (optional connectivity).
-2. Offline: signed/verified release packages transferred by operators without Internet.
+1. Online (optional): private GitHub Releases via read-only token env/file.
+2. Offline: import signed bundles (ZIP + `manifest.json` + `.sig`) with no Internet.
+3. Admin → Updates prepares; `php bin/update.php apply` installs as the deploy user.
+4. Provision `config/keys/secdesk-release.pub` independently of packages.
 
 Update channels must not upload vulnerability, inventory or infrastructure data. Normal day-to-day operation must not require outbound Internet.
 

@@ -17,6 +17,7 @@ final class Permission
     public const ADMIN_SETTINGS_MANAGE = 'admin.settings.manage';
     public const ADMIN_AUDIT_READ = 'admin.audit.read';
     public const ADMIN_DATABASE_READ = 'admin.database.read';
+    public const ADMIN_UPDATES_MANAGE = 'admin.updates.manage';
 
     // Future roadmap modules (not exposed in 0.1.0 UI)
     public const SCANS_IMPORT = 'scans.import';
@@ -49,6 +50,7 @@ final class Permission
             self::ADMIN_SETTINGS_MANAGE,
             self::ADMIN_AUDIT_READ,
             self::ADMIN_DATABASE_READ,
+            self::ADMIN_UPDATES_MANAGE,
             self::INTEGRATIONS_MANAGE,
         ]);
 

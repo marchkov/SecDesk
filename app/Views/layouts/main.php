@@ -33,6 +33,7 @@ $themeLocked = is_array($authUser);
                 <a class="nav-link" href="/admin/users"><?= $e($t('nav.users')) ?></a>
                 <a class="nav-link" href="/admin/settings"><?= $e($t('nav.settings')) ?></a>
                 <a class="nav-link" href="/admin/database"><?= $e($t('nav.database')) ?></a>
+                <a class="nav-link" href="/admin/updates"><?= $e($t('nav.updates')) ?></a>
                 <a class="nav-link" href="/admin/audit"><?= $e($t('nav.audit')) ?></a>
             <?php endif; ?>
         </div>

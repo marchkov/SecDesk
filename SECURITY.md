@@ -1,7 +1,7 @@
 # Security requirements
 SecDesk is a **private corporate** application. Primary deployment is internal LAN / VPN with direct HTTPS. Public inbound Internet exposure is not required and is not the default assumption. Document root **must** point to `public/`. Private config, storage, backups, uploads, logs and installer state must never be URL-accessible. Apache `.htaccess` deny rules are secondary only; Nginx needs equivalent server-block denies.
 
-No CDN and no telemetry. Normal operation must not require outbound Internet. Never send vulnerability, inventory, asset, scan or other infrastructure data to external services. Future updater may fetch release metadata/packages from private GitHub Releases **or** consume offline packages; update channels must not upload tenant data.
+No CDN and no telemetry. Normal operation must not require outbound Internet. Never send vulnerability, inventory, asset, scan or other infrastructure data to external services. The updater may fetch release metadata/packages from private GitHub Releases **or** consume offline packages; update channels must not upload tenant data. Release authenticity requires Ed25519 (sodium) signatures plus SHA-256; public keys are provisioned independently of packages; private signing keys and GitHub tokens never enter browser, logs, audit, or distribution ZIPs. PHP-FPM must not write application code or receive sudo; CLI re-verifies staged packages before apply.
 
 TLS: support organization internal CA certificates for origin HTTPS and for MariaDB client verification (`ssl_ca`). Prefer fail-closed certificate verification for remote databases.
 

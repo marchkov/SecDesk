@@ -18,7 +18,20 @@ return [
         'timezone' => 'UTC',
         'locale' => 'cs',
         'theme' => 'dark',
-        'version' => '0.1.0-alpha.2',
+        'version' => '0.1.0-alpha.3',
+    ],
+
+    // Release updater (optional online; offline always available when packages are imported).
+    'update' => [
+        'channel' => 'alpha', // alpha | beta | stable
+        'online_enabled' => false,
+        'github_owner' => '',
+        'github_repository' => '',
+        // Never store tokens in config.php. Use env or a root-owned file outside the web tree.
+        'github_token_env' => 'SECDESK_GITHUB_TOKEN',
+        'github_token_file' => null,
+        'public_key_path' => __DIR__ . '/keys/secdesk-release.pub',
+        'allow_downgrade' => false,
     ],
 
     'database' => [

@@ -15,6 +15,7 @@ use SecDesk\Authorization\Gate;
 use SecDesk\Controllers\Admin\AuditController;
 use SecDesk\Controllers\Admin\DatabaseController;
 use SecDesk\Controllers\Admin\SettingsController;
+use SecDesk\Controllers\Admin\UpdatesController;
 use SecDesk\Controllers\Admin\UsersController;
 use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
@@ -31,6 +32,7 @@ use SecDesk\Repositories\AuditRepository;
 use SecDesk\Repositories\LoginAttemptRepository;
 use SecDesk\Repositories\SessionRepository;
 use SecDesk\Repositories\SettingsRepository;
+use SecDesk\Repositories\UpdateRepository;
 use SecDesk\Repositories\UserRepository;
 use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
@@ -306,6 +308,17 @@ final class Application
             $this->translator()
         );
         $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator());
+        $updates = new UpdatesController(
+            $this->config,
+            $this->root,
+            new UpdateRepository($this->pdo()),
+            $this->audit(),
+            $this->gate(),
+            $this->auth(),
+            $this->csrf(),
+            $this->view(),
+            $this->translator()
+        );
         $profile = new ProfileController(
             $this->users(),
             $this->sessions(),
@@ -331,6 +344,10 @@ final class Application
         $router->post('/admin/settings', fn () => $settings->save($request));
         $router->get('/admin/database', fn () => $database->index($request));
         $router->get('/admin/audit', fn () => $audit->index($request));
+        $router->get('/admin/updates', fn () => $updates->index($request));
+        $router->post('/admin/updates/check', fn () => $updates->check($request));
+        $router->post('/admin/updates/import', fn () => $updates->importOffline($request));
+        $router->post('/admin/updates/prepare', fn () => $updates->prepare($request));
         $router->get('/profile', fn () => $profile->index($request));
         $router->post('/profile/password', fn () => $profile->changePassword($request));
 

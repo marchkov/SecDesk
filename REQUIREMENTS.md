@@ -4,7 +4,7 @@
 - Direct HTTPS (Apache / PHP-FPM, optional aaPanel) is the primary scenario; reverse proxy and Cloudflare are optional.
 - No mandatory Internet connectivity during normal operation; no CDN or telemetry.
 - Support TLS with internal CA certificates (origin and MariaDB client CA as configured).
-- Future updater must support both online private GitHub Releases and offline release packages.
+- Updater (0.1.0-alpha.3): online private GitHub Releases and offline packages share one signed verification pipeline; privileged CLI apply/rollback; Admin → Updates for check/import/prepare only.
 - Never send vulnerability, inventory or infrastructure data to external services.
 
 ## Application

@@ -47,7 +47,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mbstring, openssl, pdo, pdo_sqlite, pdo_mysql, curl, sqlite3
+          extensions: mbstring, openssl, pdo, pdo_sqlite, pdo_mysql, curl, sqlite3, sodium, zip
           coverage: none
           tools: composer:v2
 

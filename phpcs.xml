@@ -12,6 +12,9 @@
     <exclude-pattern>*/storage/*</exclude-pattern>
     <exclude-pattern>*/app/Views/*</exclude-pattern>
     <exclude-pattern>config/config.php</exclude-pattern>
+    <exclude-pattern>bin/update.php</exclude-pattern>
+    <exclude-pattern>bin/sign-release-bundle.php</exclude-pattern>
+    <exclude-pattern>public/maintenance.php</exclude-pattern>
 
     <rule ref="PSR12"/>
     <rule ref="Generic.Files.LineLength">

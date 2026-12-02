@@ -2,8 +2,17 @@
 
 ## Unreleased
 
-### Planned
-- 0.1.0-alpha.3 Release Management & Updater (roadmap only; not started).
+## 0.1.0-alpha.3 — 2026-12-02 (unreleased / PR)
+
+### Added
+- Release Management & Updater: online private GitHub Releases and offline packages with shared SHA-256 + Ed25519 verification.
+- Privileged CLI `bin/update.php` (`status`, `check`, `prepare`, `apply`, `rollback`, `recover`).
+- Admin → Updates (check/import/prepare only; CSRF + `admin.updates.manage`).
+- Backup/maintenance/rollback/health-check pipeline; configuration migrator preserving operator settings.
+- Migration `005_update_management`; signing tooling `bin/sign-release-bundle.php`; `docs/updater.md`.
+
+### Security
+- Tokens/private keys never in browser, logs, audit, or packages; CLI re-verifies staged artifacts; ZIP traversal/symlink/size guards.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 
@@ -20,6 +29,9 @@
 - `session_bind_ip` remains independently configurable and now binds to the resolved client IP (stable behind rotating Cloudflare edges when that optional path is configured).
 - Architecture / requirements / security / deployment docs reoriented to private corporate deployment (no public inbound Internet required).
 - Release packaging excludes host-managed `.user.ini` files.
+
+### Notes
+- Owner UAT accepted on PHP 8.5 / Apache / aaPanel / SQLite (login, sessions, version, users, audit, client IP, locale/theme, logout/login).
 
 ## 0.1.0-alpha.1 — 2026-12-02
 

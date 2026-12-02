@@ -1,5 +1,16 @@
 # Upgrade guide
 
+For releases after 0.1.0-alpha.3 is installed, prefer the signed updater (`docs/updater.md`, Admin → Updates + `bin/update.php`). The first deployment of alpha.3 itself remains a manual package upgrade (this file).
+
+## 0.1.0-alpha.2 → 0.1.0-alpha.3 (manual, introduces updater)
+
+Same preserve rules as alpha.1 → alpha.2. After copying alpha.3 files:
+
+1. Set `app.version` to `0.1.0-alpha.3` in existing `config/config.php`.
+2. Merge missing `update` keys from `config.example.php` without overwriting other settings (or open Admin → Updates once migrations apply).
+3. Provision `config/keys/secdesk-release.pub` (public verification key).
+4. Confirm Admin → Updates loads and schema version includes migration `5`.
+
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
 
 This release has no in-app updater. Perform a file-level upgrade that **preserves** the live database, `config/config.php`, audit history, `storage/` contents, filesystem ownership/permissions, and aaPanel `public/.user.ini`.
