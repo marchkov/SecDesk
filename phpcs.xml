@@ -13,8 +13,11 @@
     <exclude-pattern>*/app/Views/*</exclude-pattern>
     <exclude-pattern>config/config.php</exclude-pattern>
     <exclude-pattern>bin/update.php</exclude-pattern>
+    <exclude-pattern>bin/update-recover.php</exclude-pattern>
     <exclude-pattern>bin/sign-release-bundle.php</exclude-pattern>
+    <exclude-pattern>resources/update/*</exclude-pattern>
     <exclude-pattern>public/maintenance.php</exclude-pattern>
+    <exclude-pattern>public/index.php</exclude-pattern>
 
     <rule ref="PSR12"/>
     <rule ref="Generic.Files.LineLength">

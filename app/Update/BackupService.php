@@ -232,8 +232,14 @@ final class BackupService
         $real = realpath($path);
         $normalized = $real !== false ? $real : str_replace('\\', '/', $path);
         foreach ($excludeReals as $root) {
-            if ($normalized === $root || str_starts_with($normalized, rtrim($root, '/\\') . DIRECTORY_SEPARATOR)
-                || str_starts_with(str_replace('\\', '/', $normalized), rtrim(str_replace('\\', '/', $root), '/') . '/')) {
+            $rootTrimmed = rtrim($root, '/\\');
+            $normalizedPosix = str_replace('\\', '/', $normalized);
+            $rootPosix = rtrim(str_replace('\\', '/', $root), '/');
+            if (
+                $normalized === $root
+                || str_starts_with($normalized, $rootTrimmed . DIRECTORY_SEPARATOR)
+                || str_starts_with($normalizedPosix, $rootPosix . '/')
+            ) {
                 return true;
             }
         }
