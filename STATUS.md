@@ -25,5 +25,9 @@ Nessus import, vulnerability management, Wazuh, portable DB wizard.
 - `composer cs` — OK (50 files)
 - `composer audit --locked` — no advisories
 
+## CI
+- Commit `59e9390` — https://github.com/marchkov/SecDesk/actions/runs/46905588589 (push, success)
+- PR #2 check — https://github.com/marchkov/SecDesk/actions/runs/46905601125 (pull_request, success)
+
 ## Next
 Technical review of PR #2. Do not start 0.2.0.
