@@ -86,8 +86,29 @@ if ($version !== $expectedVersion) {
     fwrite(STDERR, "version mismatch\n");
     exit(6);
 }
-foreach (['app/Application.php', 'public/index.php', 'config/config.php'] as $relative) {
+foreach (['app/Application.php', 'public/index.php', 'config/config.php', 'vendor/autoload.php'] as $relative) {
     $path = $root . '/' . $relative;
+    if (!is_readable($path)) {
+        fwrite(STDERR, "not readable by runtime identity: $relative\n");
+        exit(7);
+    }
+    $perms = @fileperms($path);
+    $mode = is_int($perms) ? ($perms & 0777) : 0;
+    // Code/config must not be group/other-writable. Owner may be deploy (== runtime in single-identity CI).
+    if (($mode & 022) !== 0) {
+        fwrite(STDERR, "code/config must not be group/other-writable: $relative\n");
+        exit(13);
+    }
+    $owner = function_exists('fileowner') ? @fileowner($path) : false;
+    if (
+        is_int($owner)
+        && function_exists('posix_geteuid')
+        && $owner !== (int) posix_geteuid()
+        && is_writable($path)
+    ) {
+        fwrite(STDERR, "code/config must not be writable by runtime identity: $relative\n");
+        exit(13);
+    }
     $lint = [];
     $code = 0;
     // Prefer PATH php when identity-switched (PHP_BINARY may be unreadable to that user).

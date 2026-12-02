@@ -87,6 +87,37 @@ final class DualIdentityLayout
             self::hardenPrivileged($priv, $deployUser, $runtimeUser);
         }
 
+        // Optional Caddy-like named-user ACL on public/ (when setfacl + SECDESK_TEST_ACL_USER exist).
+        self::applyPublicAccessAcl($root);
+
+        return true;
+    }
+
+    /**
+     * Grant a named user (default: caddy or SECDESK_TEST_ACL_USER) rx on public/ via POSIX ACL.
+     * Models production Caddy access without world-readable code.
+     */
+    public static function applyPublicAccessAcl(string $root, ?string $aclUser = null): bool
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !self::canSudoRoot()) {
+            return false;
+        }
+        $aclUser = $aclUser ?? (getenv('SECDESK_TEST_ACL_USER') ?: 'caddy');
+        if (!is_string($aclUser) || $aclUser === '' || !is_array(@posix_getpwnam($aclUser))) {
+            return false;
+        }
+        $lines = [];
+        $code = 1;
+        exec('command -v setfacl 2>/dev/null', $lines, $code);
+        if ($code !== 0) {
+            return false;
+        }
+        $public = rtrim($root, '/\\') . '/public';
+        if (!is_dir($public)) {
+            return false;
+        }
+        self::sudo('setfacl -R -m ' . escapeshellarg('u:' . $aclUser . ':rx') . ' ' . escapeshellarg($public));
+        self::sudo('setfacl -d -m ' . escapeshellarg('u:' . $aclUser . ':rx') . ' ' . escapeshellarg($public));
         return true;
     }
 

@@ -87,6 +87,251 @@ function secdesk_recovery_write_json(string $path, array $data): void
 }
 
 /**
+ * Authoritative journal write + Admin web status mirror (storage/updates/status.json).
+ *
+ * @param array<string, mixed> $data
+ */
+function secdesk_recovery_write_journal(string $root, string $privileged, array $data): void
+{
+    $data['updated_at'] = gmdate('c');
+    secdesk_recovery_write_json($privileged . '/journal.json', $data);
+    $mirrorPath = $root . '/storage/updates/status.json';
+    $plan = is_array($data['plan'] ?? null) ? $data['plan'] : null;
+    $mirror = [
+        'phase' => $data['phase'] ?? 'idle',
+        'plan_id' => $plan['id'] ?? ($data['plan_id'] ?? null),
+        'from_version' => $data['from_version'] ?? null,
+        'target_version' => $data['target_version'] ?? null,
+        'recovery_id' => $data['recovery_id'] ?? null,
+        'updated_at' => $data['updated_at'] ?? gmdate('c'),
+        'result' => $data['result'] ?? null,
+        'error' => isset($data['error']) ? (string) $data['error'] : null,
+        'plan' => $plan !== null ? [
+            'id' => $plan['id'] ?? null,
+            'version' => $plan['version'] ?? null,
+            'channel' => $plan['channel'] ?? null,
+            'source' => $plan['source'] ?? null,
+            'status' => $plan['status'] ?? null,
+        ] : null,
+        'authoritative' => false,
+        'note' => 'Web status mirror only. Privileged journal is authoritative.',
+    ];
+    try {
+        $dir = dirname($mirrorPath);
+        if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) {
+            return;
+        }
+        secdesk_recovery_write_json($mirrorPath, $mirror);
+    } catch (Throwable) {
+        // Mirror must not block privileged recovery, but callers verify phase via journal.
+    }
+}
+
+/**
+ * @param array<string, mixed> $info
+ */
+function secdesk_recovery_chmod_chgrp(string $path, array $info): void
+{
+    if (isset($info['mode']) && is_int($info['mode'])) {
+        $mode = $info['mode'] & 07777;
+        if (!@chmod($path, $mode)) {
+            throw new RuntimeException('chmod failed for ' . $path);
+        }
+        clearstatcache(true, $path);
+        $perms = fileperms($path);
+        if ($perms === false || (($perms & 0777) !== ($mode & 0777))) {
+            throw new RuntimeException('chmod verification failed for ' . $path);
+        }
+    }
+    if (PHP_OS_FAMILY === 'Windows' || !function_exists('chgrp')) {
+        return;
+    }
+    if (isset($info['gid']) && is_int($info['gid'])) {
+        if (!@chgrp($path, $info['gid'])) {
+            throw new RuntimeException('chgrp failed for ' . $path . ' gid=' . $info['gid']);
+        }
+        clearstatcache(true, $path);
+        $got = @filegroup($path);
+        if (!is_int($got) || $got !== $info['gid']) {
+            throw new RuntimeException('chgrp verification failed for ' . $path);
+        }
+    }
+    if (
+        isset($info['uid']) && is_int($info['uid'])
+        && function_exists('posix_geteuid') && function_exists('chown')
+        && ((int) posix_geteuid() === 0 || (int) posix_geteuid() === $info['uid'])
+    ) {
+        if (!@chown($path, $info['uid'])) {
+            if ((int) posix_geteuid() === 0) {
+                throw new RuntimeException('chown failed for ' . $path);
+            }
+        }
+    }
+    if (isset($info['acl']) && is_string($info['acl']) && $info['acl'] !== '') {
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = proc_open(['setfacl', '--set-file=-', $path], $descriptors, $pipes);
+        if (!is_resource($proc)) {
+            throw new RuntimeException('Unable to start setfacl for ' . $path);
+        }
+        fwrite($pipes[0], $info['acl']);
+        fclose($pipes[0]);
+        $stderr = stream_get_contents($pipes[2]) ?: '';
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        if ($code !== 0) {
+            throw new RuntimeException('setfacl failed for ' . $path . ': ' . trim($stderr));
+        }
+    }
+}
+
+/**
+ * @param array<string, mixed> $meta
+ * @param array<string, mixed> $config
+ * @param array<string, true> $restoredFiles
+ */
+function secdesk_recovery_apply_fs_metadata(string $root, array $meta, array $config, array $restoredFiles): void
+{
+    $map = is_array($meta['fs_metadata'] ?? null) ? $meta['fs_metadata'] : [];
+    $runtime = (string) ($config['update']['runtime_user'] ?? '');
+    $runtimeGid = null;
+    if ($runtime !== '' && function_exists('posix_getpwnam')) {
+        $pw = posix_getpwnam($runtime);
+        if (is_array($pw)) {
+            $runtimeGid = (int) $pw['gid'];
+        }
+    }
+
+    // Apply captured directory metadata (shortest path first).
+    $dirs = [];
+    $files = [];
+    foreach ($map as $relative => $info) {
+        if (!is_string($relative) || !is_array($info)) {
+            continue;
+        }
+        if (!empty($info['is_dir'])) {
+            $dirs[$relative] = $info;
+        } else {
+            $files[$relative] = $info;
+        }
+    }
+    uksort($dirs, static fn (string $a, string $b): int => strlen($a) <=> strlen($b));
+    foreach ($dirs as $relative => $info) {
+        $path = $root . '/' . $relative;
+        if (is_dir($path) && !is_link($path)) {
+            secdesk_recovery_chmod_chgrp($path, $info);
+        }
+    }
+    foreach ($files as $relative => $info) {
+        $path = $root . '/' . $relative;
+        if (is_file($path) && !is_link($path)) {
+            secdesk_recovery_chmod_chgrp($path, $info);
+        }
+    }
+
+    // Dual-identity defaults for restored files missing from the map.
+    foreach (array_keys($restoredFiles) as $relative) {
+        if (isset($map[$relative])) {
+            continue;
+        }
+        $path = $root . '/' . $relative;
+        if (!is_file($path) || is_link($path)) {
+            continue;
+        }
+        $posix = str_replace('\\', '/', $relative);
+        if (str_starts_with($posix, 'storage/')) {
+            $mode = 0660;
+        } elseif ($posix === 'config/config.php' || str_starts_with($posix, 'config/')) {
+            $mode = 0640;
+        } else {
+            $mode = 0640;
+        }
+        $info = ['mode' => $mode, 'gid' => $runtimeGid];
+        secdesk_recovery_chmod_chgrp($path, $info);
+    }
+
+    // Always harden config.php / sqlite from file_modes or defaults.
+    secdesk_recovery_restore_modes($root . '/config/config.php', $meta);
+}
+
+/**
+ * @param array<string, mixed> $config
+ */
+function secdesk_recovery_run_health_check(string $root, string $privileged, array $config, string $expectedVersion, int $schemaVersion): void
+{
+    $script = $privileged . '/tools/health-check.php';
+    if (!is_file($script) || is_link($script)) {
+        throw new RuntimeException('Privileged health-check.php missing after restore');
+    }
+    $runtime = (string) ($config['update']['runtime_user'] ?? '');
+    if ($runtime === '') {
+        throw new RuntimeException('update.runtime_user required for post-rollback health check');
+    }
+    $php = (string) ($config['update']['health_check_php'] ?? '');
+    if ($php === '' || !is_file($php)) {
+        $php = PHP_BINARY;
+    }
+    if (!is_file($php)) {
+        $php = 'php';
+    }
+    $args = [$php, $script, $root, $expectedVersion, (string) $schemaVersion, $runtime];
+    $sameUser = false;
+    if (function_exists('posix_geteuid') && function_exists('posix_getpwnam')) {
+        $pw = posix_getpwnam($runtime);
+        $sameUser = is_array($pw) && (int) $pw['uid'] === (int) posix_geteuid();
+    }
+    $cmd = $args;
+    if (!$sameUser) {
+        $runner = $config['update']['health_check_runner'] ?? null;
+        $allowSudo = $config['update']['health_check_allow_sudo'] ?? false;
+        $allow = is_bool($allowSudo)
+            ? $allowSudo
+            : (is_string($allowSudo) && ($allowSudo === '1' || strcasecmp($allowSudo, 'true') === 0));
+        if (is_string($runner) && $runner !== '') {
+            $cmd = array_merge([$runner], $args);
+        } elseif ($allow) {
+            if (!str_starts_with($php, '/')) {
+                throw new RuntimeException('health_check_php must be absolute for sudo health check');
+            }
+            $cmd = array_merge(['sudo', '-n', '-u', $runtime, '--'], $args);
+        } else {
+            throw new RuntimeException(
+                'Post-rollback health check cannot switch to runtime_user=' . $runtime
+            );
+        }
+    }
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = proc_open($cmd, $descriptors, $pipes, $root);
+    if (!is_resource($proc)) {
+        throw new RuntimeException('Unable to start post-rollback health check');
+    }
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]) ?: '';
+    $stderr = stream_get_contents($pipes[2]) ?: '';
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($proc);
+    if ($code !== 0) {
+        throw new RuntimeException(
+            'Post-rollback health check failed: ' . trim($stderr !== '' ? $stderr : $stdout)
+        );
+    }
+    $decoded = json_decode(trim($stdout), true);
+    if (!is_array($decoded) || !isset($decoded['passed']) || !is_array($decoded['passed'])) {
+        throw new RuntimeException('Post-rollback health check returned invalid output');
+    }
+    if (function_exists('posix_getpwnam')) {
+        $pw = posix_getpwnam($runtime);
+        $reported = $decoded['uid'] ?? null;
+        if (is_array($pw) && (is_int($reported) || (is_string($reported) && ctype_digit($reported)))) {
+            if ((int) $reported !== (int) $pw['uid']) {
+                throw new RuntimeException('Post-rollback health check UID mismatch');
+            }
+        }
+    }
+}
+
+/**
  * @param resource $handle
  */
 function secdesk_recovery_flock_wait($handle, int $operation, int $seconds): void
@@ -279,17 +524,7 @@ function secdesk_recovery_restore_modes(string $path, array $meta): void
     if (!is_array($info)) {
         return;
     }
-    if (isset($info['mode']) && is_int($info['mode'])) {
-        @chmod($path, $info['mode']);
-    }
-    if (PHP_OS_FAMILY !== 'Windows' && function_exists('chown') && function_exists('chgrp')) {
-        if (isset($info['uid']) && is_int($info['uid'])) {
-            @chown($path, $info['uid']);
-        }
-        if (isset($info['gid']) && is_int($info['gid'])) {
-            @chgrp($path, $info['gid']);
-        }
-    }
+    secdesk_recovery_chmod_chgrp($path, $info);
 }
 
 function secdesk_recovery_find_bin(array $names): ?string
@@ -430,18 +665,16 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
         }
         if (in_array($phase, ['draining', 'backup', 'failed_before_backup'], true)) {
             secdesk_recovery_set_maintenance($privileged, false, '', '');
-            secdesk_recovery_write_json($journalPath, [
+            secdesk_recovery_write_journal($root, $privileged, [
                 'phase' => 'idle',
-                'updated_at' => gmdate('c'),
                 'note' => 'Recovered pre-mutation failure window',
             ]);
             return ['status' => 'cleared_pre_mutation', 'phase' => $phase];
         }
         if ($phase === 'committing') {
             // Success-before-inventory/maintenance: finish commit bookkeeping.
-            secdesk_recovery_write_json($journalPath, array_merge($journal, [
+            secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
                 'phase' => 'succeeded',
-                'updated_at' => gmdate('c'),
                 'note' => 'Completed committing crash window',
             ]));
             secdesk_recovery_set_maintenance($privileged, false, '', '');
@@ -467,9 +700,8 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
     try {
         secdesk_recovery_set_maintenance($privileged, true, 'SecDesk recovery in progress', 'rollback');
         $journal = secdesk_recovery_read_json($journalPath);
-        secdesk_recovery_write_json($journalPath, array_merge($journal, [
+        secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
             'phase' => 'rolling_back',
-            'updated_at' => gmdate('c'),
         ]));
 
         $recoveryPath = (string) ($journal['recovery_path'] ?? '');
@@ -510,8 +742,7 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
         if (!copy($recoveryPath . '/config.php', $root . '/config/config.php')) {
             throw new RuntimeException('config restore failed');
         }
-        secdesk_recovery_restore_modes($root . '/config/config.php', $meta);
-        secdesk_recovery_extract_zip($recoveryPath . '/storage.zip', $root);
+        $restoredStorage = secdesk_recovery_extract_zip($recoveryPath . '/storage.zip', $root);
         // Skip paths restored from the pre-update backup — first-inventory rollbacks
         // would otherwise unlink base install files (e.g. app/Application.php) that
         // appear in incoming but not in an empty previous signed inventory.
@@ -531,20 +762,28 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
             throw new RuntimeException('Unsupported driver');
         }
 
+        $allRestored = $restoredApp + $restoredStorage;
+        $allRestored['config/config.php'] = true;
+        secdesk_recovery_apply_fs_metadata($root, $meta, $cfg, $allRestored);
+
         $version = (string) ($cfg['app']['version'] ?? ($meta['installed_version'] ?? ''));
+        $schema = (int) ($meta['schema_version'] ?? 0);
+        secdesk_recovery_run_health_check($root, $privileged, $cfg, $version, $schema);
+
         $result = [
             'status' => 'rolled_back',
             'restored_version' => $version,
             'recovery_id' => $meta['id'] ?? $recoveryId,
             'engine' => 'recovery-engine.php',
+            'health' => 'passed',
         ];
-        secdesk_recovery_write_json($journalPath, [
+        secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
             'phase' => 'rolled_back',
             'result' => $result,
             'recovery_id' => $meta['id'] ?? $recoveryId,
             'recovery_path' => $recoveryPath,
-            'updated_at' => gmdate('c'),
-        ]);
+            'error' => null,
+        ]));
         secdesk_recovery_set_maintenance($privileged, false, '', '');
         return $result;
     } catch (Throwable $e) {
@@ -556,10 +795,9 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
                 'manual_recovery'
             );
             $journal = secdesk_recovery_read_json($journalPath);
-            secdesk_recovery_write_json($journalPath, array_merge($journal, [
+            secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
                 'phase' => 'manual_recovery',
                 'error' => $e->getMessage(),
-                'updated_at' => gmdate('c'),
             ]));
         } catch (Throwable) {
         }

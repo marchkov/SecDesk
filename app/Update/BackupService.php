@@ -127,6 +127,8 @@ final class BackupService
                     $this->projectRoot . '/config/config.php',
                     $this->sqlitePath($config),
                 ]),
+                'fs_metadata' => (new FilesystemMetadata())->captureProject($this->projectRoot, $config),
+                'schema_version' => $this->detectSchemaVersion($config),
                 'storage_policy' => 'persistent_v1',
             ];
             if ($driver === 'mariadb') {
@@ -590,6 +592,19 @@ final class BackupService
         clearstatcache(true, $path);
         if (!is_file($path) || filesize($path) === 0) {
             throw new RuntimeException('Incomplete backup write: ' . $path);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function detectSchemaVersion(array $config): int
+    {
+        try {
+            $pdo = (new \SecDesk\Database\ConnectionFactory())->createFromConfig($config);
+            return \SecDesk\Database\MigrationManager::fromProjectRoot($this->projectRoot)->currentVersion($pdo);
+        } catch (\Throwable) {
+            return 0;
         }
     }
 }

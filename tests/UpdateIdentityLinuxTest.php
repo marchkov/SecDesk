@@ -255,6 +255,83 @@ final class UpdateIdentityLinuxTest extends TestCase
 
         $httpOk = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
         $this->assertSame(0, $httpOk['code'], $httpOk['output']);
+
+        // Capture public ACL (Caddy-like) before rollback when available.
+        $indexAclBefore = '';
+        $aclProbe = $this->runAs($deploy, 'getfacl -p ' . escapeshellarg($harness->root() . '/public/index.php') . ' 2>/dev/null || true');
+        if ($aclProbe['code'] === 0) {
+            $indexAclBefore = $aclProbe['output'];
+        }
+
+        // Damage front-controller as a naive zip extract with umask 0027 would (deploy:deploy 0640).
+        $this->runAs(
+            'root',
+            'chown ' . escapeshellarg($deploy) . ':' . escapeshellarg($deploy) . ' '
+            . escapeshellarg($harness->root() . '/public/index.php')
+            . ' && chmod 0600 ' . escapeshellarg($harness->root() . '/public/index.php')
+        );
+
+        $rollback = $this->runAs(
+            $deploy,
+            'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' rollback --confirm'
+        );
+        $this->assertSame(0, $rollback['code'], $rollback['output']);
+        $this->assertStringContainsString('rolled_back', $rollback['output']);
+
+        $mirror = $this->runAs(
+            $deploy,
+            'php -r ' . escapeshellarg(
+                '$j=json_decode(file_get_contents('
+                . var_export($harness->root() . '/storage/updates/status.json', true)
+                . '),true); echo $j["phase"]??"";'
+            )
+        );
+        $this->assertSame(0, $mirror['code'], $mirror['output']);
+        $this->assertSame('rolled_back', trim($mirror['output']));
+
+        $indexMode = $this->runAs(
+            $deploy,
+            'stat -c %a:%G ' . escapeshellarg($harness->root() . '/public/index.php')
+        );
+        $this->assertSame(0, $indexMode['code'], $indexMode['output']);
+        $this->assertMatchesRegularExpression('/^640:/', trim($indexMode['output']));
+        $this->assertStringContainsString(':' . $runtime, trim($indexMode['output']));
+
+        $runtimeRead = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                'exit(is_readable(' . var_export($harness->root() . '/public/index.php', true) . ')?0:1);'
+            )
+        );
+        $this->assertSame(0, $runtimeRead['code'], 'runtime must read public/index.php after rollback');
+
+        $runtimeWriteDenied = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                'exit(is_writable(' . var_export($harness->root() . '/public/index.php', true) . ')?0:1);'
+            )
+        );
+        $this->assertSame(1, $runtimeWriteDenied['code'], 'runtime must not write public/index.php');
+
+        $dbWrite = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                'exit(is_writable(' . var_export($harness->root() . '/storage/database/app.sqlite', true) . ')?0:1);'
+            )
+        );
+        $this->assertSame(0, $dbWrite['code'], 'runtime must write sqlite after rollback: ' . $dbWrite['output']);
+
+        $httpAfter = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
+        $this->assertSame(0, $httpAfter['code'], 'front-controller under runtime after rollback: ' . $httpAfter['output']);
+
+        if ($indexAclBefore !== '' && str_contains($indexAclBefore, 'user:')) {
+            $aclAfter = $this->runAs($deploy, 'getfacl -p ' . escapeshellarg($harness->root() . '/public/index.php') . ' 2>/dev/null || true');
+            $this->assertSame(0, $aclAfter['code']);
+            // Named ACL entries captured at backup must survive rollback when present.
+            if (preg_match('/^user:[^:]+:/m', $indexAclBefore) === 1) {
+                $this->assertMatchesRegularExpression('/^user:[^:]+:/m', $aclAfter['output']);
+            }
+        }
     }
 
     /**

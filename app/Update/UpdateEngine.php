@@ -16,6 +16,9 @@ use SecDesk\Repositories\UpdateRepository;
  */
 final class UpdateEngine
 {
+    /** @var array<string, mixed>|null */
+    private ?array $installConfig = null;
+
     /** @var list<string> */
     private const MANAGED_TOP_LEVEL = [
         'app',
@@ -203,7 +206,12 @@ final class UpdateEngine
             $this->verifier->extractVerified($package, $manifest, $extractDir);
             $packageRoot = $this->resolvePackageRoot($extractDir, $manifest->version);
             $previousManifestFiles = $previousInventory;
-            $this->installManagedFiles($packageRoot, $manifest, $previousManifestFiles);
+            $this->installConfig = $config;
+            try {
+                $this->installManagedFiles($packageRoot, $manifest, $previousManifestFiles);
+            } finally {
+                $this->installConfig = null;
+            }
             $defaults = [];
             $example = $packageRoot . '/config/config.example.php';
             if (is_file($example)) {
@@ -611,18 +619,45 @@ final class UpdateEngine
     {
         $dir = dirname($dst);
         PathGuard::assertSafeDirectory($dir, true, 0750);
+        $meta = new FilesystemMetadata();
+        $preserved = is_file($dst) && !is_link($dst) ? $meta->captureEntry($dst) : null;
         $tmp = $dst . '.partial-' . bin2hex(random_bytes(4));
         if (!copy($src, $tmp)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to copy file to ' . $dst);
         }
-        $mode = @fileperms($src);
+        $root = $this->paths->root();
+        $relative = ltrim(
+            str_replace(
+                '\\',
+                '/',
+                substr(str_replace('\\', '/', $dst), strlen(rtrim(str_replace('\\', '/', $root), '/')))
+            ),
+            '/'
+        );
+        $config = is_array($this->installConfig) ? $this->installConfig : [];
+        try {
+            // Restore/harden metadata on the staging file before publishing.
+            if (is_array($preserved) && is_int($preserved['mode'] ?? null)) {
+                $meta->applyMap(dirname($tmp), [
+                    basename($tmp) => [
+                        'mode' => $preserved['mode'],
+                        'uid' => $preserved['uid'],
+                        'gid' => $preserved['gid'],
+                        'acl' => $preserved['acl'],
+                        'is_dir' => false,
+                    ],
+                ]);
+            } else {
+                $meta->applyDualIdentityDefaultsForAbsolute($tmp, $relative, $config);
+            }
+        } catch (\Throwable $e) {
+            @unlink($tmp);
+            throw $e;
+        }
         if (!rename($tmp, $dst)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to publish file to ' . $dst);
-        }
-        if ($mode !== false) {
-            @chmod($dst, $mode & 0777);
         }
     }
 

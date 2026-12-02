@@ -116,6 +116,8 @@ Expected: `Update failed and was rolled back`.
 ```bash
 php bin/update.php recover
 php bin/update.php rollback --confirm   # after a successful update only
+# Expect rolled_back; HTTP 200; public/index.php group-readable by runtime (not 0600 deploy:deploy)
+# storage/updates/status.json phase must be rolled_back (not stale succeeded)
 ```
 
 ## MariaDB

@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux UAT backup fix on HEAD `decb0c5a0e96b0f9c3a4ad2382ebd503aeb6e534` — ephemeral storage exclusion (sessions), private recovery `0700`/`0600`, incomplete point quarantine. **Feature scope frozen.** CI green: 113 tests, 595 assertions, 0 skipped (PHP 8.4/8.5).
+Latest focus: AlmaLinux rollback fix — restore FS metadata/ACLs, post-rollback runtime health check, sync web status mirror. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
@@ -18,6 +18,7 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Disposable SQLite UAT: `bin/uat-prepare-disposable-update.php` + `docs/updater-uat.md`.
 - Health-check `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux uses narrowly scoped sudoers + `health_check_php`; setuid runners rejected.
 - `StorageBackupPolicy`: exclude sessions/tmp/cache/updates/install from `storage.zip`; unreadable persistent fails closed; recovery artifacts deploy-private; `rp-*.failed` quarantine.
+- Rollback restores `fs_metadata` (mode/owner/ACL); health-check as runtime before success; journal+web mirror stay in sync; failure → `manual_recovery`.
 
 ### Not done
 - Merge / publish
@@ -25,4 +26,4 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - 0.2.0 Nessus Import
 
 ## Next
-Owner AlmaLinux UAT: re-run offline apply with PHP session files present (see `docs/updater-uat.md`). Do not merge/publish. Do not start Nessus.
+Owner AlmaLinux UAT: re-run apply + `rollback --confirm`; confirm HTTP 200 and Admin phase `rolled_back`. Do not merge/publish. Do not start Nessus.
