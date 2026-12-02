@@ -19,7 +19,24 @@ final class Request
         private readonly array $body,
         private readonly array $server,
         private readonly array $cookies,
+        private readonly ?string $resolvedClientIp = null,
     ) {
+    }
+
+    /**
+     * Return a copy with a resolved client IP (from ClientIpResolver).
+     */
+    public function withClientIp(string $clientIp): self
+    {
+        return new self(
+            $this->method,
+            $this->path,
+            $this->query,
+            $this->body,
+            $this->server,
+            $this->cookies,
+            $clientIp
+        );
     }
 
     public static function fromGlobals(): self
@@ -108,8 +125,11 @@ final class Request
 
     public function ip(): string
     {
+        if (is_string($this->resolvedClientIp) && $this->resolvedClientIp !== '') {
+            return $this->resolvedClientIp;
+        }
         $ip = $this->server['REMOTE_ADDR'] ?? '0.0.0.0';
-        return is_string($ip) ? $ip : '0.0.0.0';
+        return is_string($ip) && $ip !== '' ? $ip : '0.0.0.0';
     }
 
     /**

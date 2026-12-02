@@ -18,7 +18,7 @@ return [
         'timezone' => 'UTC',
         'locale' => 'cs',
         'theme' => 'dark',
-        'version' => '0.1.0-alpha.1',
+        'version' => '0.1.0-alpha.2',
     ],
 
     'database' => [
@@ -51,11 +51,28 @@ return [
         'require_https' => true,
         // Local HTTP installer only when explicitly enabled (never in production).
         'allow_insecure_install' => false,
-        // Explicit reverse-proxy trust only. Empty = ignore X-Forwarded-* headers.
+        // Primary deployment is internal LAN/VPN with direct HTTPS — leave proxies empty.
+        // Optional reverse proxy / Cloudflare: list peer IPv4/IPv6 addresses or CIDRs only.
         'trusted_proxies' => [
-            // '10.0.0.1',
+            // Cloudflare (optional): maintain from https://www.cloudflare.com/ips/
+            // '173.245.48.0/20',
+            // '2400:cb00::/32',
+            // Generic LAN proxy example: '10.0.0.1',
         ],
-        'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+        // HTTPS detection via forwarded proto. Leave empty for direct HTTPS / Cloudflare Full (strict)
+        // where the origin already terminates TLS (REMOTE_ADDR HTTPS is enough).
+        'trusted_proxy_headers' => [
+            // 'X-Forwarded-Proto', // only when a trusted proxy terminates TLS in front of HTTP origin
+        ],
+        'client_ip' => [
+            // Mutually exclusive profiles:
+            // direct        — REMOTE_ADDR only (default; private LAN/VPN)
+            // cloudflare    — CF-Connecting-IP only (never XFF/X-Real-IP); peer must be trusted
+            // generic_proxy — X-Forwarded-For / X-Real-IP only (never CF-Connecting-IP)
+            // mod_remoteip  — REMOTE_ADDR only after Apache already rewrote the client IP
+            'profile' => 'direct',
+        ],
+        // Independent of proxy resolution: bind session to resolved client IP when true.
         'session_bind_ip' => true,
         'session_bind_user_agent' => true,
         'idle_timeout_seconds' => 1800,

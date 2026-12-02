@@ -1,4 +1,8 @@
-# Authentication and authorization (0.1.0-alpha.1)
+# Authentication and authorization (0.1.0-alpha.2)
+
+## Client IP and sessions
+
+SecDesk resolves the end-client IP through `ClientIpResolver` (see `docs/deployment.md`). Login rate limiting, audit `ip_address`, and optional `session_bind_ip` all use that resolved address. Default profile is `direct` (`REMOTE_ADDR` only) for private LAN/VPN HTTPS. Optional profiles: `cloudflare` (`CF-Connecting-IP` only), `generic_proxy` (XFF / X-Real-IP only), `mod_remoteip`. Behind Cloudflare, configure `trusted_proxies` with current Cloudflare CIDRs and `client_ip.profile=cloudflare` so changing edge `REMOTE_ADDR` values do not revoke sessions.
 
 ## Providers
 

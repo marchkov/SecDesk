@@ -40,8 +40,10 @@ final class DatabaseController
         $this->gate->denyUnless($user, Permission::ADMIN_DATABASE_READ);
 
         $driver = (string) ($this->config['database']['driver'] ?? 'unknown');
+        $appVersion = (string) ($this->config['app']['version'] ?? 'unknown');
         return Response::html($this->view->render('admin/database', [
             'driver' => $driver,
+            'appVersion' => $appVersion,
             'version' => $this->migrations->currentVersion($this->pdo),
             'applied' => $this->migrations->listApplied($this->pdo),
             'authUser' => $user,

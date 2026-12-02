@@ -1,6 +1,16 @@
 # Functional requirements
+## Deployment and operations
+- Primary deployment: internal corporate LAN / VPN. No public inbound Internet access required.
+- Direct HTTPS (Apache / PHP-FPM, optional aaPanel) is the primary scenario; reverse proxy and Cloudflare are optional.
+- No mandatory Internet connectivity during normal operation; no CDN or telemetry.
+- Support TLS with internal CA certificates (origin and MariaDB client CA as configured).
+- Future updater must support both online private GitHub Releases and offline release packages.
+- Never send vulnerability, inventory or infrastructure data to external services.
+
+## Application
 - Installer checks PHP extensions and permissions, supports SQLite/MariaDB, creates admin and schema, locks after setup. Setup token required; refuses non-empty databases; atomic config write. (Implemented in 0.1.0-alpha.1)
 - Auth roles: Admin manages users, settings, audit and database info; Technician operational access (future scan/work modules); Viewer read-only. Server-side enforcement. LDAP/AD/OIDC later via AuthProviderInterface. (Local auth + RBAC implemented in 0.1.0-alpha.1)
+- Client IP: default direct `REMOTE_ADDR`; optional mutually exclusive profiles for Cloudflare (`CF-Connecting-IP` only), generic proxy (XFF / X-Real-IP only), or Apache `mod_remoteip`. (0.1.0-alpha.2)
 - Networks: editable VLAN name/ID, optional confirmed CIDR, description/location/notes. Auto-create unknown labels on import, never infer masks as facts.
 - Assets: internal ID, external source identities, multiple addresses, hostname, OS, groups/tags, criticality (Critical/High/Normal/Low/Unclassified), manual creation, ambiguous matches reviewed.
 - Import: multiple CSVs, preview, metadata/date override, hash duplicate protection, transactional import per scan, errors and row counts. Original reports optional attachments. Scans grouped into campaigns.
@@ -9,5 +19,5 @@
 - Tasks: multiple findings/assets, owner, deadline, per-asset progress, comments; completion requests verification, not automatic closure.
 - Comparison: new/persistent/not detected/reopened/not verified, comparable scan coverage and history. No resolution from silence.
 - Inventory: packages, versions, services, ports, OS and source freshness. Wazuh optional, not needed for Nessus use.
-- Reports: filtered CSV, printable HTML, later PDF; trends, new/resolved/accepted/overdue. Notifications later via SMTP/Teams/webhook/in-app.
-- Administration: audit history, portable backup/restore and DB switch, integration settings; safe upgrade migrations and rollback plan.
+- Reports: filtered CSV, printable HTML, later PDF; trends, new/resolved/accepted/overdue. Notifications later via SMTP/Teams/webhook/in-app (organization-controlled endpoints only).
+- Administration: audit history, portable backup/restore and DB switch, integration settings; safe upgrade migrations and rollback plan; future online/offline updater.
