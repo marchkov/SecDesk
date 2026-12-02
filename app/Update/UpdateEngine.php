@@ -347,17 +347,32 @@ final class UpdateEngine
         if (!is_string($runtime) || $runtime === '') {
             return;
         }
-        $grouped = false;
-        if (function_exists('chgrp')) {
-            $grouped = @chgrp($configPath, $runtime);
-            $configDir = dirname($configPath);
-            @chmod($configDir, 0750);
-            @chgrp($configDir, $runtime);
+        $configDir = dirname($configPath);
+        @chmod($configDir, 0750);
+
+        // Never fall back to world-readable config. Dual-identity requires deploy∈runtime group
+        // (or root) so chgrp can assign the PHP-FPM group for 0640 group-read.
+        if (!function_exists('chgrp') || !function_exists('posix_geteuid') || !function_exists('posix_getpwnam')) {
+            return;
         }
-        // Deployers without rights to chgrp still need runtime health to read config.
+        $pw = posix_getpwnam($runtime);
+        if (!is_array($pw)) {
+            throw new RuntimeException(
+                'update.runtime_user does not resolve; cannot assign config group for health checks.'
+            );
+        }
+        if ((int) $pw['uid'] === (int) posix_geteuid()) {
+            return;
+        }
+        $gid = (int) $pw['gid'];
+        $grouped = @chgrp($configPath, $gid);
+        @chgrp($configDir, $gid);
         if ($grouped !== true) {
-            @chmod($configPath, 0644);
-            @chmod(dirname($configPath), 0755);
+            throw new RuntimeException(
+                'Unable to chgrp config.php to update.runtime_user=' . $runtime
+                . ' (gid ' . $gid . '). Add the deploy user to that group '
+                . '(or run provision/apply as root); world-readable config is not permitted.'
+            );
         }
     }
 

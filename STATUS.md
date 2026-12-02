@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: third-review (6156909693) containment complete on HEAD `1251feabd9ed7cf47d5315bb40995d4446bcb8a0`. Quality + Package CI green (100 tests / 505 assertions).
+Latest focus: harden dual-identity layout — deploy:runtime group model, no world a+/0777 test shortcuts, no world-readable config fallback.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).

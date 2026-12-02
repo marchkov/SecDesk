@@ -24,6 +24,7 @@ use SecDesk\Update\UpdatePaths;
 use SecDesk\Update\UpdatePlanner;
 use SecDesk\Update\UpdateServiceFactory;
 use SecDesk\Update\VersionComparator;
+use SecDesk\Tests\Support\DualIdentityLayout;
 use SecDesk\Tests\Support\FoundationHarness;
 use SecDesk\Tests\Support\UpdateBundleFactory;
 use ZipArchive;
@@ -114,50 +115,12 @@ final class UpdateCoreTest extends TestCase
     private function provisionForTests(UpdateServiceFactory $factory): void
     {
         $factory->provisionPrivilegedWorkspace();
-        // nobody must traverse the harness and execute tools (no group/world write).
-        @chmod($this->harness->root(), 0755);
-        @chmod($this->harness->root() . '/var', 0755);
-        $tools = $factory->paths()->toolsRoot();
-        @chmod($factory->paths()->privilegedRoot(), 0751);
-        @chmod($tools, 0751);
-        @chmod($tools . '/health-check.php', 0755);
-        @chmod($tools . '/recovery-engine.php', 0755);
-        @chmod($this->harness->root() . '/config', 0755);
-        @chmod($this->harness->root() . '/config/config.php', 0644);
-        // Nested app/Database etc. must be world-traversable for nobody health (same LEAVES trap).
-        foreach (['app', 'public', 'database', 'vendor', 'bin', 'lang'] as $tree) {
-            $this->chmodTreeReadable($this->harness->root() . '/' . $tree);
-        }
-        // nobody health opens SQLite with WAL — needs traverse+write on storage/database.
-        $storage = $this->harness->root() . '/storage';
-        if (PHP_OS_FAMILY !== 'Windows') {
-            exec('chmod -R a+rwX ' . escapeshellarg($storage) . ' 2>/dev/null');
-        } else {
-            @chmod($storage, 0777);
-            @chmod($storage . '/database', 0777);
-            @chmod($storage . '/logs', 0777);
-        }
-    }
-
-    private function chmodTreeReadable(string $path): void
-    {
-        if (!is_dir($path)) {
-            return;
-        }
-        // SELF_FIRST is required: default LEAVES_ONLY skips directories, leaving nested
-        // vendor/composer at 0770 so nobody cannot traverse to autoload_real.php.
-        @chmod($path, 0755);
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-        foreach ($iterator as $item) {
-            @chmod($item->getPathname(), $item->isDir() ? 0755 : 0644);
-        }
-        if (PHP_OS_FAMILY !== 'Windows') {
-            // Belt-and-suspenders for umask/ACL oddities on CI runners.
-            exec('chmod -R a+rX ' . escapeshellarg($path) . ' 2>/dev/null');
-        }
+        $runtime = (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody');
+        $deploy = (string) ($factory->paths()->root() !== '' && function_exists('posix_geteuid') && function_exists('posix_getpwuid')
+            ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
+            : 'root');
+        // Production model: deploy:runtime, group-read code/config, group-write storage, no world a+/0777.
+        DualIdentityLayout::apply($this->harness->root(), $deploy, $runtime);
     }
 
     /**
@@ -206,7 +169,6 @@ final class UpdateCoreTest extends TestCase
                     mkdir($dir, 0755, true);
                 }
                 copy($item->getPathname(), $dest);
-                @chmod($dest, 0644);
             }
         }
     }

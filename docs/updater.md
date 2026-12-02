@@ -27,6 +27,20 @@ Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stabl
 - Single recovery engine: `resources/update/recovery-engine.php` installed into privileged `tools/`; `bin/update-recover.php` is a thin wrapper only.
 - Scope note: offline CLI apply/recovery is the supported secure core; online GitHub remains optional.
 
+### Filesystem ownership model
+
+| Path | Owner:group | Mode | Runtime |
+| --- | --- | --- | --- |
+| App root / ancestors | deploy (or root) | `0750` | traverse via group only; **not** writable |
+| `app/`, `bin/`, `vendor/`, `public/`, `database/`, `resources/` | deploy:runtime | dirs `0750`, files `0640` | read/execute only |
+| `config/config.php` | deploy:runtime | `0640` | group-read; **never** world-readable |
+| `storage/` | deploy:runtime | dirs `2770` (setgid), files `0660` | group read/write (uploads, logs, SQLite WAL) |
+| `privileged_root/` | deploy:runtime | `2750` (setgid) | traverse; no write |
+| `writers.lock`, `maintenance.json`, journal | deploy:runtime | `0640` | group-read only |
+| `tools/*.php` | deploy:runtime | `0750` | group execute; no write |
+
+Deploy must be a member of the runtime group so `chgrp` after atomic renames succeeds. World/`0777` shortcuts are not used.
+
 ### Deployment containment (aaPanel / shared parents)
 
 `php bin/update.php provision` / apply **refuse** trees whose ancestors are effectively writable by `update.runtime_user` (owner+u+w, group+g+w, or non-sticky world-write). Example that is **unsafe** for privileged updates:

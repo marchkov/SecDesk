@@ -6,6 +6,7 @@ namespace SecDesk\Tests;
 
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use SecDesk\Tests\Support\DualIdentityLayout;
 use SecDesk\Tests\Support\FoundationHarness;
 use SecDesk\Tests\Support\UpdateBundleFactory;
 use SecDesk\Update\OfflinePackageProvider;
@@ -88,7 +89,7 @@ final class UpdateIdentityLinuxTest extends TestCase
         $import->importUploadedFiles($bundle['zip'], $bundle['manifest'], $bundle['signature'], '0.1.0-alpha.3');
 
         $priv = $harness->root() . '/var/secdesk-update';
-        // Materialize vendor so chown/chmod do not leave deploy unable to read a runner-owned symlink target.
+        // Materialize real Composer vendor (no symlink) before ownership changes.
         $vendor = $harness->root() . '/vendor';
         if (is_link($vendor)) {
             $this->runAs('root', 'rm -f ' . escapeshellarg($vendor));
@@ -97,35 +98,20 @@ final class UpdateIdentityLinuxTest extends TestCase
                 'cp -a ' . escapeshellarg(dirname(__DIR__) . '/vendor') . ' ' . escapeshellarg($vendor)
             );
         }
-        // Own the harness by deploy; strip group-write so runtime cannot rename/replace via parents.
+        // Provisional ownership so deploy can provision; DualIdentityLayout hardens afterward.
         $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($harness->root()));
-        $this->runAs('root', 'chmod -R u+rwX,g-w,o-w ' . escapeshellarg($harness->root()));
-        $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
+        $this->runAs('root', 'chmod -R u+rwX,g+rX,o-rwx ' . escapeshellarg($harness->root()));
+        $this->runAs('root', 'chmod -R ug+rwX,o-rwx ' . escapeshellarg($harness->root() . '/storage'));
         $provision = $this->runAs(
             $deploy,
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' provision'
         );
         $this->assertSame(0, $provision['code'], $provision['output']);
-        // Ensure runtime can traverse to writers.lock (group-read) without world access.
-        $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root()));
-        $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root() . '/var'));
-        $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($priv));
-        // 2750 setgid: maintenance/journal renames inherit runtime group for 0640 group-read.
-        $this->runAs('root', 'chmod 2750 ' . escapeshellarg($priv));
-        $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/writers.lock'));
-        $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/maintenance.json'));
-        $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/.provisioned'));
-        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools'));
-        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/recovery-engine.php'));
-        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/health-check.php'));
-        $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
-        // Runtime health/HTTP need to read app + config (group/world read, no write).
-        foreach (['app', 'bin', 'config', 'public', 'vendor', 'resources'] as $dir) {
-            $path = $harness->root() . '/' . $dir;
-            if (is_dir($path)) {
-                $this->runAs('root', 'chmod -R a+rX ' . escapeshellarg($path));
-            }
-        }
+        $this->assertTrue(
+            DualIdentityLayout::apply($harness->root(), $deploy, $runtime),
+            'Failed to apply deploy:runtime layout without world a+/0777'
+        );
+
         $readable = $this->runAs(
             $runtime,
             'php -r ' . escapeshellarg(
@@ -133,7 +119,33 @@ final class UpdateIdentityLinuxTest extends TestCase
                 . var_export($harness->root() . '/config/config.php', true) . ')?0:2);'
             )
         );
-        $this->assertSame(0, $readable['code'], 'runtime must read writers.lock and config: ' . $readable['output']);
+        $this->assertSame(0, $readable['code'], 'runtime must group-read writers.lock and config: ' . $readable['output']);
+
+        // Runtime must not modify code, config, privileged tools, or recovery state.
+        $denied = [
+            $harness->root() . '/app/Application.php',
+            $harness->root() . '/config/config.php',
+            $priv . '/tools/health-check.php',
+            $priv . '/maintenance.json',
+            $priv . '/.provisioned',
+        ];
+        foreach ($denied as $path) {
+            $writeProbe = $this->runAs(
+                $runtime,
+                'php -r ' . escapeshellarg(
+                    'exit(is_writable(' . var_export($path, true) . ')?0:1);'
+                )
+            );
+            $this->assertSame(1, $writeProbe['code'], 'runtime must not write ' . $path);
+        }
+        $storageWrite = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                '$p=' . var_export($harness->root() . '/storage/logs/.runtime-write-probe', true) . ';'
+                . 'exit(@file_put_contents($p,"ok")===false?1:0);'
+            )
+        );
+        $this->assertSame(0, $storageWrite['code'], 'runtime must write application storage: ' . $storageWrite['output']);
 
         $prepare = $this->runAs(
             $deploy,

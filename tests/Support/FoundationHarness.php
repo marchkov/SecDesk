@@ -203,7 +203,6 @@ final class FoundationHarness
                     mkdir($dir, 0755, true);
                 }
                 copy($item->getPathname(), $dest);
-                @chmod($dest, 0644);
             }
         }
     }

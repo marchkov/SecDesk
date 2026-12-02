@@ -64,11 +64,17 @@ jobs:
           sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-www || true
           # Deploy must be able to chgrp privileged state to the runtime group after atomic writes.
           sudo usermod -aG secdesk-www secdesk-deploy || true
-          echo 'runner ALL=(secdesk-deploy,secdesk-www) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
+          # Runner (in-process UpdateCoreTest deploy) must chgrp to nobody's group for 0640 config.
+          NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"
+          sudo usermod -aG "${NOBODY_GROUP}" runner || true
+          sudo usermod -aG secdesk-www runner || true
+          echo 'runner ALL=(secdesk-deploy,secdesk-www,nobody,root) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
           sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
           # Allow deploy to run health checks as runtime without password.
           echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
           sudo chmod 440 /etc/sudoers.d/secdesk-deploy-runtime
+          # Also allow runner (UpdateCoreTest) health via sudo -u nobody.
+          echo 'runner ALL=(nobody) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee -a /etc/sudoers.d/secdesk-deploy-runtime
 
       - name: PSR-12 coding standard
         run: composer cs
@@ -88,7 +94,10 @@ jobs:
           SECDESK_MARIADB_PASSWORD: secdesk_test
           SECDESK_TEST_DEPLOY_USER: secdesk-deploy
           SECDESK_TEST_RUNTIME_USER: secdesk-www
-        run: composer test
+        run: |
+          # Refresh supplementary groups so in-process chgrp(nobody/secdesk-www) works.
+          NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"
+          sg "${NOBODY_GROUP}" -c "sg secdesk-www -c 'composer test'"
 
       - name: Secret scan (basic heuristic)
         run: |
