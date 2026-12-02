@@ -12,6 +12,9 @@ use RuntimeException;
  */
 final class HealthCheckService
 {
+    /**
+     * @param array<string, mixed> $config
+     */
     public function __construct(
         private readonly string $projectRoot,
         private readonly string $privilegedRoot,

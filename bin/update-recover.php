@@ -14,9 +14,17 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+$cliArgv = $_SERVER['argv'] ?? [];
+if (!is_array($cliArgv)) {
+    $cliArgv = [];
+}
+
 $options = [];
 $command = 'status';
-foreach (array_slice($argv, 1) as $arg) {
+foreach (array_slice($cliArgv, 1) as $arg) {
+    if (!is_string($arg)) {
+        continue;
+    }
     if (str_starts_with($arg, '--')) {
         $parts = explode('=', substr($arg, 2), 2);
         $options[$parts[0]] = $parts[1] ?? true;

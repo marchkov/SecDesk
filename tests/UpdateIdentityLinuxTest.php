@@ -159,7 +159,7 @@ final class UpdateIdentityLinuxTest extends TestCase
             . '$app=new SecDesk\\Application(' . var_export($root, true) . ');'
             . 'try {'
             . '$res=$app->handle(SecDesk\\Http\\Request::fromGlobals());'
-            . '$code=$res->statusCode();'
+            . '$code=$res->status();'
             . 'fwrite(STDOUT, "http=".$code);'
             . 'exit($code>=400?1:0);'
             . '} catch (Throwable $e) {'

@@ -15,6 +15,9 @@ use RuntimeException;
  */
 final class PrivilegedWorkspace
 {
+    /**
+     * @param array<string, mixed> $config
+     */
     public function __construct(
         private readonly UpdatePaths $paths,
         private readonly array $config = [],

@@ -48,10 +48,10 @@ final class WriterGate
 
     public function acquireShared(int $timeoutSeconds = 5): void
     {
-        $this->openShared();
+        $handle = $this->openShared();
         $deadline = time() + max(0, $timeoutSeconds);
         do {
-            if (flock($this->handle, LOCK_SH | LOCK_NB)) {
+            if (flock($handle, LOCK_SH | LOCK_NB)) {
                 $this->exclusive = false;
                 return;
             }
@@ -62,10 +62,10 @@ final class WriterGate
 
     public function acquireExclusive(int $drainSeconds = 15): void
     {
-        $this->openExclusive();
+        $handle = $this->openExclusive();
         $deadline = time() + max(1, $drainSeconds);
         do {
-            if (flock($this->handle, LOCK_EX | LOCK_NB)) {
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
                 $this->exclusive = true;
                 return;
             }

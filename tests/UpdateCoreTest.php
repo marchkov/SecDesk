@@ -69,6 +69,7 @@ final class UpdateCoreTest extends TestCase
     }
 
     /**
+     * @param array<string, string>|null $files
      * @return array{config:array<string,mixed>,pdo:\PDO,bundle:array<string,string>}
      */
     private function installWithBundle(string $version = '0.1.0-alpha.3', ?array $files = null): array
@@ -562,7 +563,7 @@ final class UpdateCoreTest extends TestCase
             'REQUEST_URI' => '/login',
             'SCRIPT_NAME' => '/index.php',
             'REMOTE_ADDR' => '127.0.0.1',
-        ]));
-        $this->assertSame(403, $response->statusCode());
+        ], []));
+        $this->assertSame(403, $response->status());
     }
 }

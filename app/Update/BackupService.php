@@ -404,10 +404,12 @@ final class BackupService
                 continue;
             }
             $perms = fileperms($path);
+            $owner = function_exists('fileowner') ? @fileowner($path) : null;
+            $group = function_exists('filegroup') ? @filegroup($path) : null;
             $out[$path] = [
                 'mode' => $perms !== false ? ($perms & 0777) : null,
-                'uid' => function_exists('fileowner') ? @fileowner($path) : null,
-                'gid' => function_exists('filegroup') ? @filegroup($path) : null,
+                'uid' => is_int($owner) ? $owner : null,
+                'gid' => is_int($group) ? $group : null,
             ];
         }
         return $out;

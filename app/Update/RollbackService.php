@@ -88,7 +88,7 @@ final class RollbackService
             if ($ownsWriters && $writerGate !== null) {
                 $writerGate->release();
             }
-            if ($ownsLock && $lock !== null) {
+            if ($ownsLock) {
                 $lock->release();
             }
         }
