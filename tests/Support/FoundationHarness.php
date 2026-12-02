@@ -185,7 +185,7 @@ final class FoundationHarness
     private function copyTree(string $from, string $to): void
     {
         if (!is_dir($to)) {
-            mkdir($to, 0770, true);
+            mkdir($to, 0755, true);
         }
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS),
@@ -195,14 +195,15 @@ final class FoundationHarness
             $dest = $to . '/' . $iterator->getSubPathName();
             if ($item->isDir()) {
                 if (!is_dir($dest)) {
-                    mkdir($dest, 0770, true);
+                    mkdir($dest, 0755, true);
                 }
             } else {
                 $dir = dirname($dest);
                 if (!is_dir($dir)) {
-                    mkdir($dir, 0770, true);
+                    mkdir($dir, 0755, true);
                 }
                 copy($item->getPathname(), $dest);
+                @chmod($dest, 0644);
             }
         }
     }

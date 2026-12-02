@@ -124,6 +124,19 @@ final class PathGuard
         if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
             throw new RuntimeException('Unable to create directory for write.');
         }
+        // Preserve ownership across atomic replace so 0640 group-read for runtime survives.
+        $preserveUid = null;
+        $preserveGid = null;
+        if (is_file($path) && !is_link($path)) {
+            if (function_exists('fileowner')) {
+                $owner = @fileowner($path);
+                $preserveUid = is_int($owner) ? $owner : null;
+            }
+            if (function_exists('filegroup')) {
+                $group = @filegroup($path);
+                $preserveGid = is_int($group) ? $group : null;
+            }
+        }
         $tmp = $path . '.partial-' . bin2hex(random_bytes(8));
         $written = file_put_contents($tmp, $contents);
         if ($written === false || $written !== strlen($contents)) {
@@ -133,6 +146,12 @@ final class PathGuard
         if (!rename($tmp, $path)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to publish written file.');
+        }
+        if ($preserveUid !== null && function_exists('chown')) {
+            @chown($path, $preserveUid);
+        }
+        if ($preserveGid !== null && function_exists('chgrp')) {
+            @chgrp($path, $preserveGid);
         }
     }
 }

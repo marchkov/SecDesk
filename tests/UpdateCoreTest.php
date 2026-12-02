@@ -124,11 +124,10 @@ final class UpdateCoreTest extends TestCase
         @chmod($tools . '/recovery-engine.php', 0755);
         @chmod($this->harness->root() . '/config', 0755);
         @chmod($this->harness->root() . '/config/config.php', 0644);
-        @chmod($this->harness->root() . '/app', 0755);
-        @chmod($this->harness->root() . '/app/Application.php', 0644);
-        @chmod($this->harness->root() . '/public', 0755);
-        @chmod($this->harness->root() . '/public/index.php', 0644);
-        $this->chmodTreeReadable($this->harness->root() . '/vendor');
+        // Nested app/Database etc. must be world-traversable for nobody health (same LEAVES trap).
+        foreach (['app', 'public', 'database', 'vendor', 'bin', 'lang'] as $tree) {
+            $this->chmodTreeReadable($this->harness->root() . '/' . $tree);
+        }
         @chmod($this->harness->root() . '/storage', 0777);
     }
 

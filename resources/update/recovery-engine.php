@@ -228,10 +228,20 @@ function secdesk_recovery_extract_zip(string $zipPath, string $targetRoot, ?arra
     return $restored;
 }
 
-function secdesk_recovery_remove_introduced(string $root, array $incoming, array $previous): void
-{
+/**
+ * @param array<string, true> $restoredFromBackup paths restored from application.zip
+ */
+function secdesk_recovery_remove_introduced(
+    string $root,
+    array $incoming,
+    array $previous,
+    array $restoredFromBackup = [],
+): void {
     foreach ($incoming as $relative => $_hash) {
         if (!is_string($relative) || $relative === '' || isset($previous[$relative])) {
+            continue;
+        }
+        if (isset($restoredFromBackup[$relative])) {
             continue;
         }
         if (str_contains($relative, '..') || str_starts_with($relative, '/') || str_starts_with($relative, 'storage/')) {
@@ -475,13 +485,16 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
         $incoming = is_array($journal['incoming_files'] ?? null) ? $journal['incoming_files'] : [];
         $previous = is_array($meta['previous_files'] ?? null) ? $meta['previous_files'] : [];
 
-        secdesk_recovery_extract_zip($recoveryPath . '/application.zip', $root);
+        $restoredApp = secdesk_recovery_extract_zip($recoveryPath . '/application.zip', $root);
         if (!copy($recoveryPath . '/config.php', $root . '/config/config.php')) {
             throw new RuntimeException('config restore failed');
         }
         secdesk_recovery_restore_modes($root . '/config/config.php', $meta);
         secdesk_recovery_extract_zip($recoveryPath . '/storage.zip', $root);
-        secdesk_recovery_remove_introduced($root, $incoming, $previous);
+        // Skip paths restored from the pre-update backup — first-inventory rollbacks
+        // would otherwise unlink base install files (e.g. app/Application.php) that
+        // appear in incoming but not in an empty previous signed inventory.
+        secdesk_recovery_remove_introduced($root, $incoming, $previous, $restoredApp);
 
         /** @var mixed $cfg */
         $cfg = require $root . '/config/config.php';

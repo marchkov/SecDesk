@@ -12,7 +12,9 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Provisioned trees fail closed if `writers.lock` missing, symlink, or inaccessible (`public/index.php` + `Application`).
 - Privileged state/tools: mode 0640/0750, reject group-write; `.provisioned` marker.
 - `UpdateIdentityLinuxTest`: `runAs` returns int exit codes; runtime HTTP via `Application::handle`.
-- Test harness: vendor tree chmod uses SELF_FIRST (nested dirs were left 0770 under LEAVES_ONLY); identity marker asserted as deploy.
+- Test harness: nested app/vendor trees world-readable for nobody health; identity marker asserted as deploy.
+- Rollback: do not unlink base files restored from application.zip when previous inventory is empty.
+- PathGuard atomic writes preserve uid/gid so 0640 runtime group-read survives maintenance/journal updates.
 - Dual-identity CI users unchanged; fresh Quality + Package CI required on final HEAD.
 
 ### Not done
