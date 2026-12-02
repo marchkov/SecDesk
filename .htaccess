@@ -1,0 +1,6 @@
+# Secondary safety measure only.
+# DocumentRoot must point to public/. Private directories must never be web-accessible.
+# See docs/development.md (Web server configuration).
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
