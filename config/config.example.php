@@ -18,7 +18,7 @@ return [
         'timezone' => 'UTC',
         'locale' => 'cs',
         'theme' => 'dark',
-        'version' => '0.1.0-alpha.1',
+        'version' => '0.1.0-alpha.2',
     ],
 
     'database' => [
@@ -51,11 +51,22 @@ return [
         'require_https' => true,
         // Local HTTP installer only when explicitly enabled (never in production).
         'allow_insecure_install' => false,
-        // Explicit reverse-proxy trust only. Empty = ignore X-Forwarded-* headers.
+        // Explicit reverse-proxy trust only (IPv4/IPv6 addresses or CIDR). Empty = ignore forwarded client headers.
         'trusted_proxies' => [
-            // '10.0.0.1',
+            // Cloudflare edge examples (maintain from https://www.cloudflare.com/ips/ ):
+            // '173.245.48.0/20',
+            // '2400:cb00::/32',
+            // Or LAN reverse proxy: '10.0.0.1',
         ],
+        // Used only when REMOTE_ADDR is trusted — for HTTPS detection (not client IP).
         'trusted_proxy_headers' => ['X-Forwarded-Proto'],
+        'client_ip' => [
+            // forwarded = trust CF-Connecting-IP / X-Forwarded-For when peer is trusted
+            // remote_addr = use REMOTE_ADDR only (Apache mod_remoteip already rewrote the client IP)
+            'source' => 'forwarded',
+            'headers' => ['CF-Connecting-IP', 'X-Forwarded-For'],
+        ],
+        // Independent of proxy resolution: bind session to resolved client IP when true.
         'session_bind_ip' => true,
         'session_bind_user_agent' => true,
         'idle_timeout_seconds' => 1800,

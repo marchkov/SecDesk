@@ -3,7 +3,19 @@
 ## Unreleased
 
 ### Planned
-- 0.1.0-alpha.2 Release Management & Updater (roadmap only; not started).
+- 0.1.0-alpha.3 Release Management & Updater (roadmap only; not started).
+
+## 0.1.0-alpha.2 — 2026-12-02 (unreleased / PR)
+
+### Added
+- Centralized `ClientIpResolver` with trusted proxy IPv4/IPv6 CIDR matching, Cloudflare `CF-Connecting-IP`, and validated `X-Forwarded-For` chain walking.
+- `security.client_ip.source` (`forwarded` | `remote_addr`) for Apache `mod_remoteip` deployments without double-processing headers.
+- Structured `auth.session_invalidated` audit events with reason codes (never logs raw session IDs/tokens).
+- Deployment documentation for Cloudflare, Apache, Nginx, direct connections, and Cloudflare IP range maintenance.
+
+### Changed
+- Authentication, session binding, audit `ip_address`, and login rate limiting use the resolved client IP consistently.
+- `session_bind_ip` remains independently configurable and now binds to the resolved client IP (stable behind rotating Cloudflare edges when proxies are trusted).
 
 ## 0.1.0-alpha.1 — 2026-12-02
 

@@ -19,15 +19,13 @@ final class Https
             return true;
         }
 
-        $trustedProxiesRaw = $securityConfig['trusted_proxies'] ?? [];
-        if (!is_array($trustedProxiesRaw) || $trustedProxiesRaw === []) {
+        $trustedProxies = ClientIpResolver::trustedProxyList($securityConfig);
+        if ($trustedProxies === []) {
             return false;
         }
-        /** @var list<mixed> $trustedProxies */
-        $trustedProxies = array_values($trustedProxiesRaw);
 
-        $remote = $server['REMOTE_ADDR'] ?? null;
-        if (!is_string($remote) || $remote === '' || !self::ipIsTrusted($remote, $trustedProxies)) {
+        $remote = ClientIpResolver::normalizeIp((string) ($server['REMOTE_ADDR'] ?? ''));
+        if ($remote === null || !ClientIpResolver::isTrustedProxy($remote, $trustedProxies)) {
             return false;
         }
 
@@ -88,21 +86,5 @@ final class Https
         }
         $port = $server['SERVER_PORT'] ?? null;
         return is_string($port) && $port === '443';
-    }
-
-    /**
-     * @param list<mixed> $trustedProxies
-     */
-    private static function ipIsTrusted(string $ip, array $trustedProxies): bool
-    {
-        foreach ($trustedProxies as $trusted) {
-            if (!is_string($trusted) || $trusted === '') {
-                continue;
-            }
-            if (hash_equals($trusted, $ip)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

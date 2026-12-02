@@ -68,7 +68,8 @@ final class AuthManager
     {
         $state = $this->sessions->validate($request);
         if (!$state['valid'] || $state['user_id'] === null) {
-            if ($state['reason'] !== 'anonymous') {
+            if ($state['reason'] !== null && $state['reason'] !== 'anonymous') {
+                $this->auditSessionInvalidation($state['user_id'], $state['reason'], $request);
                 $this->sessions->destroyCurrent();
             }
             $this->user = null;
@@ -76,11 +77,33 @@ final class AuthManager
         }
         $user = $this->users->findById($state['user_id']);
         if ($user === null || !UserRepository::isActiveFlag($user['is_active'] ?? 0)) {
+            $this->auditSessionInvalidation(
+                $state['user_id'],
+                $user === null ? 'user_missing' : 'user_inactive',
+                $request
+            );
             $this->sessions->destroyCurrent();
             $this->user = null;
             return;
         }
         $this->user = $user;
+    }
+
+    private function auditSessionInvalidation(?int $userId, string $reason, Request $request): void
+    {
+        // Never log raw session IDs or tokens — reason codes only.
+        $this->audit->write(
+            $userId,
+            'auth.session_invalidated',
+            'session',
+            null,
+            $request->ip(),
+            [
+                'reason' => $reason,
+                'session_bind_ip' => (bool) ($this->securityConfig['session_bind_ip'] ?? true),
+                'session_bind_user_agent' => (bool) ($this->securityConfig['session_bind_user_agent'] ?? true),
+            ]
+        );
     }
 
     /**

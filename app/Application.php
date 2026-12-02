@@ -36,6 +36,7 @@ use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
+use SecDesk\Support\ClientIpResolver;
 use SecDesk\Support\Escaper;
 use SecDesk\Support\Https;
 use SecDesk\Support\Locale;
@@ -81,7 +82,7 @@ final class Application
     public function handle(Request $request): Response
     {
         try {
-            $this->bootstrap($request);
+            $request = $this->bootstrap($request);
             $response = $this->dispatch($request);
         } catch (AuthorizationException $exception) {
             $message = $exception->getMessage();
@@ -98,7 +99,7 @@ final class Application
         return $this->securityHeaders($response);
     }
 
-    private function bootstrap(Request $request): void
+    private function bootstrap(Request $request): Request
     {
         $configFile = $this->root . '/config/config.php';
         $this->installed = is_file($configFile) && is_file($this->root . '/storage/install/installed.lock');
@@ -113,7 +114,13 @@ final class Application
         }
 
         $security = is_array($this->config['security'] ?? null) ? $this->config['security'] : [];
-        $this->https = Https::isSecure($_SERVER, $security);
+        // Resolve client IP once; use Request server (tests) with $_SERVER fallback for HTTPS peers.
+        $server = $request->server();
+        if ($server === []) {
+            $server = $_SERVER;
+        }
+        $request = $request->withClientIp(ClientIpResolver::resolve($server, $security));
+        $this->https = Https::isSecure($server !== [] ? $server : $_SERVER, $security);
         if (session_status() !== PHP_SESSION_ACTIVE) {
             if ($this->installed) {
                 Https::requireSecureCookies(
@@ -217,6 +224,8 @@ final class Application
         $_SESSION['locale'] = $locale;
         $this->translator = Translator::load($this->root, $locale);
         $this->view = new View($this->root . '/app/Views', $this->translator);
+
+        return $request;
     }
 
     private function dispatch(Request $request): Response
