@@ -206,6 +206,7 @@ final class UpdateEngine
                 $defaults = is_array($ex) ? $ex : [];
             }
             $config = $this->configMigrator->migrate($defaults, $manifest->version);
+            $this->ensureConfigReadableByRuntime($config);
 
             $journal->update(['phase' => RecoveryJournal::PHASE_MIGRATING]);
             $this->maintenance->enable('SecDesk update in progress', 'migrating');
@@ -328,6 +329,28 @@ final class UpdateEngine
                 throw new RuntimeException('Insufficient permissions to update: ' . $dir);
             }
         }
+    }
+
+    /**
+     * Ensure migrated config.php is group-readable by update.runtime_user for health checks.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function ensureConfigReadableByRuntime(array $config): void
+    {
+        $configPath = $this->paths->root() . '/config/config.php';
+        if (!is_file($configPath)) {
+            return;
+        }
+        @chmod($configPath, 0640);
+        $runtime = $config['update']['runtime_user'] ?? null;
+        if (!is_string($runtime) || $runtime === '' || !function_exists('chgrp')) {
+            return;
+        }
+        @chgrp($configPath, $runtime);
+        $configDir = dirname($configPath);
+        @chmod($configDir, 0750);
+        @chgrp($configDir, $runtime);
     }
 
     /**

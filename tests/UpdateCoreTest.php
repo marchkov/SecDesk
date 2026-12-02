@@ -114,12 +114,19 @@ final class UpdateCoreTest extends TestCase
     private function provisionForTests(UpdateServiceFactory $factory): void
     {
         $factory->provisionPrivilegedWorkspace();
-        // nobody cannot chgrp; allow world-execute on tools (no group/world write) for health sudo.
+        // nobody must traverse the harness and execute tools (no group/world write).
+        @chmod($this->harness->root(), 0755);
+        @chmod($this->harness->root() . '/var', 0755);
         $tools = $factory->paths()->toolsRoot();
         @chmod($factory->paths()->privilegedRoot(), 0751);
         @chmod($tools, 0751);
         @chmod($tools . '/health-check.php', 0755);
         @chmod($tools . '/recovery-engine.php', 0755);
+        @chmod($this->harness->root() . '/config', 0755);
+        @chmod($this->harness->root() . '/config/config.php', 0644);
+        @chmod($this->harness->root() . '/app', 0755);
+        @chmod($this->harness->root() . '/vendor', 0755);
+        @chmod($this->harness->root() . '/vendor/autoload.php', 0644);
     }
 
     /**
