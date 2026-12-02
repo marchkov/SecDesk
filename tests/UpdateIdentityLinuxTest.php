@@ -191,10 +191,11 @@ final class UpdateIdentityLinuxTest extends TestCase
             }
         }
         $status = proc_get_status($holder['proc']);
-        if (!empty($status['running']) && isset($status['pid'])) {
+        if (!empty($status['running'])) {
+            $pid = (int) $status['pid'];
             // Kill the sudo child process tree.
-            exec('sudo -n kill -TERM -' . (int) $status['pid'] . ' 2>/dev/null');
-            exec('sudo -n kill -TERM ' . (int) $status['pid'] . ' 2>/dev/null');
+            exec('sudo -n kill -TERM -' . $pid . ' 2>/dev/null');
+            exec('sudo -n kill -TERM ' . $pid . ' 2>/dev/null');
         }
         proc_terminate($holder['proc']);
         proc_close($holder['proc']);
