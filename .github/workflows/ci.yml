@@ -70,11 +70,19 @@ jobs:
           sudo usermod -aG secdesk-www runner || true
           echo 'runner ALL=(secdesk-deploy,secdesk-www,nobody,root) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
           sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
-          # Allow deploy to run health checks as runtime without password.
-          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
+          # Narrow health-check runner (preferred over unrestricted deploy sudo php).
+          printf '%s\n' \
+            '#!/bin/bash' \
+            'set -euo pipefail' \
+            'PHP=${1:?}; SCRIPT=${2:?}; ROOT=${3:?}; VER=${4:?}; SCHEMA=${5:?}; RUNTIME=${6:?}' \
+            'case "$SCRIPT" in */tools/health-check.php) ;; *) echo "refuse $SCRIPT" >&2; exit 1 ;; esac' \
+            'exec sudo -n -u "$RUNTIME" -- "$PHP" "$SCRIPT" "$ROOT" "$VER" "$SCHEMA" "$RUNTIME"' \
+            | sudo tee /usr/local/libexec/secdesk-health-runner >/dev/null
+          sudo chmod 0755 /usr/local/libexec/secdesk-health-runner
+          # Helper uses sudo -n -u <runtime> -- <php> <health-check.php> … (not bare PATH php).
+          echo 'runner ALL=(secdesk-www,nobody) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
+          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee -a /etc/sudoers.d/secdesk-deploy-runtime
           sudo chmod 440 /etc/sudoers.d/secdesk-deploy-runtime
-          # Also allow runner (UpdateCoreTest) health via sudo -u nobody.
-          echo 'runner ALL=(nobody) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee -a /etc/sudoers.d/secdesk-deploy-runtime
 
       - name: PSR-12 coding standard
         run: composer cs
@@ -94,6 +102,8 @@ jobs:
           SECDESK_MARIADB_PASSWORD: secdesk_test
           SECDESK_TEST_DEPLOY_USER: secdesk-deploy
           SECDESK_TEST_RUNTIME_USER: secdesk-www
+          SECDESK_HEALTH_CHECK_RUNNER: /usr/local/libexec/secdesk-health-runner
+          # Identity tests still exercise allow_sudo=false + runner; keep allow_sudo off by default.
         run: |
           # Run PHPUnit with runtime groups active so in-process chgrp/setgid works.
           NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"

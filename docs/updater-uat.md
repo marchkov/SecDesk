@@ -2,11 +2,43 @@
 
 Feature scope for 0.1.0-alpha.3 is **frozen**. Use a disposable tree only. Do not merge/publish from UAT. Nessus Import is out of scope.
 
+## Host prerequisites (AlmaLinux / dual identity)
+
+| Item | Requirement |
+| --- | --- |
+| Deploy user | Owns app tree; member of runtime group; **no** unrestricted sudo |
+| Runtime user | PHP-FPM pool user (`update.runtime_user`) |
+| Health check | `update.health_check_runner` setuid helper (see `docs/updater.md`) |
+
+```bash
+# Once as root on the UAT host:
+gcc -O2 -Wall -o /usr/local/libexec/secdesk-health-runner \
+  resources/update/secdesk-health-runner.c
+chown root:secdesk-deploy /usr/local/libexec/secdesk-health-runner
+chmod 4750 /usr/local/libexec/secdesk-health-runner
+```
+
+PHPUnit on a dual-identity host without passwordless root sudo:
+
+```bash
+export SECDESK_ALLOW_INSECURE_INSTALL=1
+export SECDESK_CORE_RUNTIME_USER=secdesk-www   # or omit to use current user
+export SECDESK_HEALTH_CHECK_RUNNER=/usr/local/libexec/secdesk-health-runner
+composer test -- --exclude-group identity
+```
+
+`@group identity` requires passwordless root sudo for `DualIdentityLayout` (CI only). Skip it on production-like hosts.
+
 ## Prepare fixtures
 
 From a developer checkout with `composer install` (dev deps OK for tooling):
 
 ```bash
+# Optional explicit identities (defaults: deploy=process user, runtime=deploy — never auto-nobody):
+export SECDESK_UAT_DEPLOY_USER=secdesk-deploy
+export SECDESK_UAT_RUNTIME_USER=secdesk-www
+export SECDESK_HEALTH_CHECK_RUNNER=/usr/local/libexec/secdesk-health-runner
+
 php bin/uat-prepare-disposable-update.php
 # optional: php bin/uat-prepare-disposable-update.php /tmp/secdesk-uat
 ```
@@ -27,6 +59,7 @@ Admin login for the disposable install: `UatAdmin` / `UatAdminPassword12!`
 
 ```bash
 cd var/uat-disposable/install
+# Ensure config update.health_check_runner points at the host helper
 php bin/update.php provision
 php bin/update.php prepare --version=0.1.0-alpha.4 --offline
 # Note plan.id from JSON stdout

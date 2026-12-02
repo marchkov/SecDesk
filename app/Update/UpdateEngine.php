@@ -96,7 +96,7 @@ final class UpdateEngine
         $channel = ReleaseChannel::normalize((string) ($config['update']['channel'] ?? 'stable'));
         $drainSeconds = (int) ($config['update']['drain_seconds'] ?? 15);
 
-        // Containment + driver gate before journal/maintenance/drain mutations.
+        // Containment + driver + health-check gates before journal/maintenance/drain mutations.
         $this->assertMariaDbUpdaterAllowed($config);
         $workspace = new PrivilegedWorkspace($this->paths, $config);
         if (!PrivilegedWorkspace::isProvisioned($this->paths->privilegedRoot())) {
@@ -105,6 +105,7 @@ final class UpdateEngine
             );
         }
         $workspace->assertWorkspaceHardened();
+        $this->health->assertReady($config);
 
         $inboxPackage = (string) ($plan['inbox_package'] ?? $plan['package'] ?? '');
         $inboxManifest = (string) ($plan['inbox_manifest'] ?? $plan['manifest'] ?? '');

@@ -58,6 +58,8 @@ final class RollbackService
                 );
             }
         }
+        (new HealthCheckService($this->paths->root(), $this->paths->privilegedRoot(), $config))
+            ->assertReady($config);
 
         $lock = null;
         $ownsLock = false;

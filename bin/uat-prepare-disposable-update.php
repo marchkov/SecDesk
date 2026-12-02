@@ -130,11 +130,24 @@ $processUser = 'www-data';
 if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
     $processUser = (string) (posix_getpwuid(posix_geteuid())['name'] ?? 'www-data');
 }
-// Prefer a distinct runtime identity so containment does not treat deploy-owned parents as runtime-writable.
-$runtimeUser = $processUser;
-if (function_exists('posix_getpwnam') && is_array(@posix_getpwnam('nobody'))) {
-    $runtimeUser = 'nobody';
+// Respect explicit identities; never silently prefer nobody over the process user.
+$envDeploy = getenv('SECDESK_UAT_DEPLOY_USER');
+$envRuntime = getenv('SECDESK_UAT_RUNTIME_USER');
+$deployUser = (is_string($envDeploy) && $envDeploy !== '') ? $envDeploy : $processUser;
+$runtimeUser = (is_string($envRuntime) && $envRuntime !== '') ? $envRuntime : $deployUser;
+if (function_exists('posix_getpwnam')) {
+    if (!is_array(@posix_getpwnam($deployUser))) {
+        throw new RuntimeException('SECDESK_UAT_DEPLOY_USER does not resolve: ' . $deployUser);
+    }
+    if (!is_array(@posix_getpwnam($runtimeUser))) {
+        throw new RuntimeException('SECDESK_UAT_RUNTIME_USER does not resolve: ' . $runtimeUser);
+    }
 }
+$envRunner = getenv('SECDESK_HEALTH_CHECK_RUNNER');
+$healthRunner = (is_string($envRunner) && $envRunner !== '') ? $envRunner : null;
+$envAllowSudo = getenv('SECDESK_HEALTH_CHECK_ALLOW_SUDO');
+$allowSudo = is_string($envAllowSudo)
+    && ($envAllowSudo === '1' || strcasecmp($envAllowSudo, 'true') === 0);
 $config['app']['version'] = $fromVersion;
 $config['update'] = [
     'channel' => 'alpha',
@@ -143,7 +156,9 @@ $config['update'] = [
     'privileged_root' => $install . '/var/secdesk-update',
     'drain_seconds' => 5,
     'runtime_user' => $runtimeUser,
-    'deploy_user' => $processUser,
+    'deploy_user' => $deployUser,
+    'health_check_runner' => $healthRunner,
+    'health_check_allow_sudo' => $allowSudo,
 ];
 file_put_contents($install . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
 
@@ -204,15 +219,20 @@ copy($zipPath, $inbox . '/SecDesk-' . $toVersion . '.zip');
 copy($out . '/release/manifest.json', $inbox . '/manifest.json');
 copy($out . '/release/manifest.json.sig', $inbox . '/manifest.json.sig');
 
+$runnerNote = $healthRunner ?? '(none — required when deploy != runtime)';
 $readme = <<<TXT
 SecDesk disposable updater UAT fixture
 Install: {$install}
 From: {$fromVersion}  To: {$toVersion}
+Deploy user: {$deployUser}
+Runtime user: {$runtimeUser}
+Health runner: {$runnerNote}
 Admin: UatAdmin / UatAdminPassword12!
 Setup token: {$token}
 
 Successful offline upgrade
 --------------------------
+# Host must provide update.health_check_runner when deploy != runtime (see docs/updater-uat.md)
 cd {$install}
 php bin/update.php provision
 php bin/update.php prepare --version={$toVersion} --offline

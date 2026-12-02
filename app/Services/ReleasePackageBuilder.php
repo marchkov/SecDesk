@@ -216,6 +216,8 @@ final class ReleasePackageBuilder
             'public/assets/vendor/bootstrap/css/bootstrap.min.css',
             'resources/update/recovery-engine.php',
             'resources/update/health-check.php',
+            'resources/update/secdesk-health-runner.c',
+            'resources/update/secdesk-health-runner.example.sh',
             'storage/.htaccess',
             'storage/database/.gitkeep',
             'storage/logs/.gitkeep',

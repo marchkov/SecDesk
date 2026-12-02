@@ -12,7 +12,17 @@ use SecDesk\Tests\Support\UpdateBundleFactory;
 use SecDesk\Update\OfflinePackageProvider;
 
 /**
- * Linux dual-identity updater acceptance (deploy vs runtime). Skips on Windows / missing sudo users.
+ * Linux dual-identity updater acceptance (deploy vs runtime).
+ *
+ * Prerequisites (all required; otherwise tests skip):
+ * - Linux + ext-sodium + posix
+ * - Users SECDESK_TEST_DEPLOY_USER / SECDESK_TEST_RUNTIME_USER (default secdesk-deploy / secdesk-www)
+ * - Passwordless root sudo for DualIdentityLayout chown/chmod (CI only)
+ * - Cross-identity health check: SECDESK_HEALTH_CHECK_RUNNER or SECDESK_HEALTH_CHECK_ALLOW_SUDO=1
+ *   with sudoers allowing deploy → runtime for the privileged health-check.php only
+ *
+ * Hosts without passwordless sudo (e.g. AlmaLinux UAT) should use @group identity exclusion
+ * and install update.health_check_runner instead of relying on these tests.
  */
 final class UpdateIdentityLinuxTest extends TestCase
 {
@@ -22,12 +32,31 @@ final class UpdateIdentityLinuxTest extends TestCase
     {
         putenv('SECDESK_ALLOW_INSECURE_INSTALL=1');
         if (PHP_OS_FAMILY === 'Windows' || !extension_loaded('sodium') || !function_exists('posix_getpwnam')) {
-            $this->markTestSkipped('Linux + sodium + posix required.');
+            $this->markTestSkipped('Linux + sodium + posix required for @group identity.');
         }
         $deploy = getenv('SECDESK_TEST_DEPLOY_USER') ?: 'secdesk-deploy';
         $runtime = getenv('SECDESK_TEST_RUNTIME_USER') ?: 'secdesk-www';
         if (!is_array(@posix_getpwnam($deploy)) || !is_array(@posix_getpwnam($runtime))) {
-            $this->markTestSkipped('Test users not provisioned (secdesk-deploy / secdesk-www).');
+            $this->markTestSkipped(
+                'Identity users not provisioned (need SECDESK_TEST_DEPLOY_USER / SECDESK_TEST_RUNTIME_USER).'
+            );
+        }
+        if (!DualIdentityLayout::canSudoRoot()) {
+            $this->markTestSkipped(
+                'Passwordless root sudo required for DualIdentityLayout (CI). '
+                . 'Production hosts should use update.health_check_runner instead.'
+            );
+        }
+        $runner = getenv('SECDESK_HEALTH_CHECK_RUNNER');
+        $allowSudo = getenv('SECDESK_HEALTH_CHECK_ALLOW_SUDO');
+        $hasRunner = is_string($runner) && $runner !== '' && is_executable($runner);
+        $hasAllowSudo = is_string($allowSudo)
+            && ($allowSudo === '1' || strcasecmp($allowSudo, 'true') === 0);
+        if (!$hasRunner && !$hasAllowSudo) {
+            $this->markTestSkipped(
+                'Cross-identity health check requires SECDESK_HEALTH_CHECK_RUNNER or '
+                . 'SECDESK_HEALTH_CHECK_ALLOW_SUDO=1 (see docs/updater.md).'
+            );
         }
         $this->harness = new FoundationHarness();
     }
@@ -64,6 +93,8 @@ final class UpdateIdentityLinuxTest extends TestCase
         $installed = $harness->installSqlite('IdAdmin', 'IdAdminPassword12!');
         $config = $installed['config'];
         $config['app']['version'] = '0.1.0-alpha.2';
+        $runnerEnv = getenv('SECDESK_HEALTH_CHECK_RUNNER');
+        $allowSudoEnv = getenv('SECDESK_HEALTH_CHECK_ALLOW_SUDO');
         $config['update'] = [
             'channel' => 'alpha',
             'public_key_path' => $harness->root() . '/config/keys/secdesk-release.pub',
@@ -72,6 +103,9 @@ final class UpdateIdentityLinuxTest extends TestCase
             'deploy_user' => $deploy,
             'runtime_user' => $runtime,
             'online_enabled' => false,
+            'health_check_runner' => (is_string($runnerEnv) && $runnerEnv !== '') ? $runnerEnv : null,
+            'health_check_allow_sudo' => is_string($allowSudoEnv)
+                && ($allowSudoEnv === '1' || strcasecmp($allowSudoEnv, 'true') === 0),
         ];
         file_put_contents($harness->root() . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
 

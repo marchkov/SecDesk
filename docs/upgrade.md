@@ -19,7 +19,8 @@ Alpha.3 is the first release with the signed updater. Deploy it once with the sa
 4. **Public key provisioning** — install the Ed25519 public verification key at `config/keys/secdesk-release.pub` (base64). The private signing key must never be placed on the host.
 5. **Privileged workspace** — confirm the app is not under a runtime-writable parent (see `docs/updater.md` deployment containment; do not auto-chmod aaPanel `/www/wwwroot`). Then as the deploy user:
    ```bash
-   # config: update.runtime_user = PHP-FPM pool user (e.g. www)
+   # config: update.runtime_user = PHP-FPM pool user (e.g. secdesk-www)
+   # config: update.health_check_runner = '/usr/local/libexec/secdesk-health-runner'
    php bin/update.php provision
    chown -R deploy:www var/secdesk-update
    chmod 750 var/secdesk-update
@@ -27,7 +28,8 @@ Alpha.3 is the first release with the signed updater. Deploy it once with the sa
    chmod 640 var/secdesk-update/maintenance.json
    chmod 750 var/secdesk-update/tools/*.php
    ```
-6. Confirm `php bin/update.php status` is read-only, recovery engine exists under `var/secdesk-update/tools/recovery-engine.php`, and later releases use prepare + `php bin/update.php apply --plan=...`.
+6. **Health-check runner** — install the setuid helper from `resources/update/secdesk-health-runner.c` as root (see `docs/updater.md`). Deploy must not receive unrestricted sudo/php.
+7. Confirm `php bin/update.php status` is read-only, recovery engine exists under `var/secdesk-update/tools/recovery-engine.php`, and later releases use prepare + `php bin/update.php apply --plan=...`.
 
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
 

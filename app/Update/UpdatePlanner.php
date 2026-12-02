@@ -95,6 +95,15 @@ final class UpdatePlanner
         } catch (\Throwable $e) {
             $errors[] = 'Deployment containment failed: ' . $e->getMessage();
         }
+        try {
+            (new HealthCheckService(
+                $this->paths->root(),
+                $this->paths->privilegedRoot(),
+                $config
+            ))->assertReady($config);
+        } catch (\Throwable $e) {
+            $errors[] = 'Health-check prerequisites failed: ' . $e->getMessage();
+        }
         $version = (string) ($config['app']['version'] ?? '');
         try {
             $this->versions->compare($version, $version);

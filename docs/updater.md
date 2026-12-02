@@ -45,6 +45,27 @@ Containment also treats **supplementary groups** and POSIX **ACL write grants** 
 
 `resources/` is part of the managed release inventory and recovery backup. MariaDB apply/rollback stays disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override). See `docs/updater-uat.md` for disposable SQLite UAT commands.
 
+### Runtime health check (no passwordless unrestricted sudo)
+
+Post-apply health checks must run as `update.runtime_user` (PHP-FPM). SecDesk never silently substitutes the deploy user.
+
+| Mode | Config | When |
+| --- | --- | --- |
+| Same identity | (none) | Deploy process euid already is `runtime_user` |
+| Runner (preferred) | `update.health_check_runner` = absolute helper | Production hosts without deploy sudo (AlmaLinux LXC, etc.) |
+| Explicit scoped sudo | `update.health_check_allow_sudo` = true | Only with a sudoers rule limited to `<php> <privileged_root>/tools/health-check.php` |
+
+Install the setuid helper once as root (see `resources/update/secdesk-health-runner.c`):
+
+```bash
+gcc -O2 -Wall -o /usr/local/libexec/secdesk-health-runner resources/update/secdesk-health-runner.c
+chown root:secdesk-deploy /usr/local/libexec/secdesk-health-runner
+chmod 4750 /usr/local/libexec/secdesk-health-runner
+# config: update.health_check_runner = '/usr/local/libexec/secdesk-health-runner'
+```
+
+`prepare` / `apply` / `rollback` validate health-check prerequisites before maintenance, backup, or mutation.
+
 ### Deployment containment (aaPanel / shared parents)
 
 `php bin/update.php provision` / apply **refuse** trees whose ancestors are effectively writable by `update.runtime_user` (owner+u+w, group+g+w, or non-sticky world-write). Example that is **unsafe** for privileged updates:
@@ -72,7 +93,7 @@ Safe alternatives (pick one; document in the host runbook):
 | `WriterGate` | Shared/exclusive drain of in-flight writers |
 | `UpdateEngine` | Privileged apply pipeline |
 | `RollbackService` | Restore recovery point under one held lock |
-| `HealthCheckService` | Fresh subprocess bootstrap + schema checks |
+| `HealthCheckService` | Fresh subprocess as `runtime_user` via `health_check_runner` (or explicit scoped sudo) |
 | `ConfigurationMigrator` | Merge new keys; preserve operator settings; set `app.version` |
 | `RecoveryJournal` | Durable privileged phase journal |
 | `UpdateRepository` | History / last check |
