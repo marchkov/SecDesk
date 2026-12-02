@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: second-review trust-boundary hardening (WriterGate identities, recovery engine, dual-identity CI). HEAD `ce6b7ad`.
+Latest focus: second-review trust-boundary hardening (WriterGate identities, recovery engine, dual-identity CI). HEAD `bdf890d`.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
