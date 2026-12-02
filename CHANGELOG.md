@@ -5,18 +5,21 @@
 ### Planned
 - 0.1.0-alpha.3 Release Management & Updater (roadmap only; not started).
 
-## 0.1.0-alpha.2 — 2026-12-02 (unreleased / PR)
+## 0.1.0-alpha.2 — 2026-12-02
 
 ### Added
 - Centralized `ClientIpResolver` with mutually exclusive profiles: `direct` (default), `cloudflare`, `generic_proxy`, `mod_remoteip`; trusted proxy IPv4/IPv6 CIDR matching; validated single-value header parsing and XFF chain walking.
 - Structured `auth.session_invalidated` audit events with reason codes (never logs raw session IDs/tokens).
 - Private-deployment-first documentation: LAN/VPN direct HTTPS primary; reverse proxy and Cloudflare optional; internal CA; no CDN/telemetry; future online/offline updater constraints.
+- aaPanel `public/.user.ini` `open_basedir` correction guidance; manual `docs/upgrade.md` for alpha.1 → alpha.2 without replacing config/storage.
+- Admin → Database shows application version from `config.app.version` for upgrade verification.
 
 ### Changed
 - Default client IP profile is `direct` (`REMOTE_ADDR` only). Cloudflare uses `CF-Connecting-IP` only; generic proxy never trusts CF headers.
 - Authentication, session binding, audit `ip_address`, and login rate limiting use the resolved client IP consistently.
 - `session_bind_ip` remains independently configurable and now binds to the resolved client IP (stable behind rotating Cloudflare edges when that optional path is configured).
 - Architecture / requirements / security / deployment docs reoriented to private corporate deployment (no public inbound Internet required).
+- Release packaging excludes host-managed `.user.ini` files.
 
 ## 0.1.0-alpha.1 — 2026-12-02
 

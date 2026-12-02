@@ -41,6 +41,28 @@ With `profile=direct` (default), SecDesk ignores `CF-Connecting-IP` / `X-Forward
 
 DocumentRoot **must** be `public/`. Repository-root / `config/` / `storage/` `.htaccess` denies are secondary only. On aaPanel, point the site root at `public/` (not the repository root) and use the PHP 8.5 FPM pool.
 
+### aaPanel `public/.user.ini` and `open_basedir`
+
+aaPanel commonly writes `public/.user.ini` when the site DocumentRoot is `public/`. A default value limited to the DocumentRoot alone breaks SecDesk, because PHP must read `../config`, `../storage`, `../vendor`, `../app`, and `../lang`:
+
+```ini
+; Broken — application root is unreachable
+open_basedir=/www/wwwroot/secdesk/public/:/tmp/
+```
+
+Correct `open_basedir` to the **application root** (parent of `public/`), keeping `/tmp/` (and any required PHP session path):
+
+```ini
+; Correct — allow the SecDesk application tree
+open_basedir=/www/wwwroot/secdesk/:/tmp/
+```
+
+Notes:
+
+- Keep `public/.user.ini` under operator control. Release packages and upgrades must **not** overwrite host `.user.ini` files.
+- After changing `.user.ini`, reload PHP-FPM (aaPanel → PHP → reload, or `systemctl reload php-fpm`).
+- Confirm login and `/admin/database` work; `open_basedir` failures often surface as blank pages or failed includes.
+
 ### Nginx
 
 ```nginx
@@ -85,6 +107,19 @@ Only when an internal reverse proxy sits in front of SecDesk and rewrites client
 ],
 ```
 
+### Forwarded header overwrite rules
+
+Proxies differ in whether they **overwrite** or **append** client headers. SecDesk assumes:
+
+| Header | Typical proxy behaviour | SecDesk behaviour |
+| --- | --- | --- |
+| `X-Real-IP` | Immediate proxy **overwrites** with a single client IP | Accepted only as a single IP (no commas). Used by `generic_proxy` only when XFF did not yield a client. |
+| `X-Forwarded-For` | May be overwritten or appended | Walked right-to-left; empty/malformed hops fail closed; trusted hops skipped. Preferred over `X-Real-IP` when both are present. |
+| `X-Forwarded-Proto` | Immediate proxy **overwrites** with `http` / `https` | Used only when listed in `trusted_proxy_headers` **and** `REMOTE_ADDR` is a trusted proxy. First comma-separated token is evaluated. Leave empty for direct HTTPS / Cloudflare Full (strict) with TLS on origin. |
+| `CF-Connecting-IP` | Cloudflare edge **overwrites** with the client IP | Used only by the `cloudflare` profile; never by `generic_proxy` / `direct` / `mod_remoteip`. Must be a single IP. |
+
+Never enable `trusted_proxy_headers` unless a trusted peer truly terminates TLS in front of an HTTP origin. Spoofed proto/IP headers from untrusted clients are ignored when `REMOTE_ADDR` is not in `trusted_proxies`.
+
 ## Optional: Cloudflare
 
 Cloudflare is **not** required. When used, Cloudflare terminates TLS (often Full strict) and connects to origin Apache/PHP-FPM. SecDesk must treat Cloudflare edge addresses as trusted peers and use the `cloudflare` profile (`CF-Connecting-IP` only — never XFF on this profile).
@@ -127,12 +162,14 @@ Optional automation ideas (not shipped): a maintenance script that fetches Cloud
 If Apache already rewrites `REMOTE_ADDR` to the real client (for example with `RemoteIPHeader CF-Connecting-IP` and `RemoteIPTrustedProxy` lists), use the dedicated profile so SecDesk does not double-parse headers:
 
 ```php
+'trusted_proxies' => [],
+'trusted_proxy_headers' => [],
 'client_ip' => [
     'profile' => 'mod_remoteip',
 ],
 ```
 
-Keep `trusted_proxies` populated only if you still need `X-Forwarded-Proto` HTTPS detection through a proxy that does **not** set HTTPS on the origin connection.
+With `mod_remoteip`, PHP already sees the end-client in `REMOTE_ADDR`. Do **not** combine this profile with SecDesk forwarded-header processing, and do **not** rely on `trusted_proxies` + `X-Forwarded-Proto` for HTTPS detection: after rewrite, `REMOTE_ADDR` is no longer the proxy peer, so proto trust via proxy lists does not apply. Prefer terminating TLS on the origin (or ensuring Apache/PHP already observes HTTPS) so direct HTTPS detection works.
 
 ## Client IP profiles (mutually exclusive)
 

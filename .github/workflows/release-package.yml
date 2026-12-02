@@ -86,6 +86,8 @@ jobs:
               f'{prefix}storage/database/.gitkeep',
               f'{prefix}vendor/autoload.php',
               f'{prefix}docs/installation.md',
+              f'{prefix}docs/upgrade.md',
+              f'{prefix}docs/deployment.md',
           ]
           missing = [r for r in required if r not in names]
           if missing:

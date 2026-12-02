@@ -159,7 +159,7 @@ final class ReleasePackageBuilder
     private static function isExcludedRuntimeArtifact(string $relativePosix): bool
     {
         $base = basename($relativePosix);
-        if (in_array($base, ['config.php', 'setup.token', 'installed.lock', 'install.lock'], true)) {
+        if (in_array($base, ['config.php', 'setup.token', 'installed.lock', 'install.lock', '.user.ini'], true)) {
             return true;
         }
         foreach (['.sqlite', '.sqlite-wal', '.sqlite-shm', '.log', '.tmp', '.temp', '.bak'] as $suffix) {

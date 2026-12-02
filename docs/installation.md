@@ -1,4 +1,6 @@
-# Installation (0.1.0-alpha.1)
+# Installation (0.1.0-alpha.2)
+
+For upgrading an existing alpha.1 install, see `docs/upgrade.md` instead of reinstalling.
 
 ## Prerequisites
 
@@ -12,10 +14,10 @@ Primary deployment is private LAN/VPN with direct HTTPS (no public inbound Inter
 
 ## Deploy from release package (aaPanel / Apache / PHP-FPM)
 
-Distribution archives are built with portable forward-slash ZIP entry paths (`SecDesk-0.1.0-alpha.1/app/...`) so Linux `unzip` extracts a normal directory tree. Do not use Windows `Compress-Archive` for release assets.
+Distribution archives are built with portable forward-slash ZIP entry paths (`SecDesk-0.1.0-alpha.2/app/...`) so Linux `unzip` extracts a normal directory tree. Do not use Windows `Compress-Archive` for release assets.
 
-1. Upload and extract `SecDesk-0.1.0-alpha.1.zip` into `/www/wwwroot/secdesk.marchkov.cz/` so that `public/` is the site DocumentRoot (not the repository parent).
-2. Verify checksum against `SecDesk-0.1.0-alpha.1.zip.sha256`.
+1. Upload and extract `SecDesk-0.1.0-alpha.2.zip` into `/www/wwwroot/secdesk.marchkov.cz/` so that `public/` is the site DocumentRoot (not the repository parent).
+2. Verify checksum against `SecDesk-0.1.0-alpha.2.zip.sha256`.
 3. Set ownership/permissions for the PHP-FPM user (example `www`):
 
 ```bash
@@ -29,7 +31,8 @@ chmod -R 770 storage
 ```
 
 4. Confirm PHP 8.5, extensions (`pdo`, `pdo_sqlite`, `mbstring`, `openssl`, `json`), HTTPS vhost, DocumentRoot `.../public`.
-5. Generate the setup token from the application root (CLI), then open `https://secdesk.marchkov.cz/install`.
+5. Correct aaPanel `public/.user.ini` `open_basedir` to the application root (see `docs/deployment.md`); do not leave it limited to `public/` only.
+6. Generate the setup token from the application root (CLI), then open `https://secdesk.marchkov.cz/install`.
 
 ## Bootstrap token
 
