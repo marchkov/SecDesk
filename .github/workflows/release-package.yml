@@ -35,6 +35,9 @@ jobs:
           coverage: none
           tools: composer:v2
 
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
       - name: Build distribution package
         id: build
         run: |
