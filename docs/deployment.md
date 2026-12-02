@@ -215,7 +215,9 @@ See `docs/updater.md`. Summary:
 4. Provision `config/keys/secdesk-release.pub` independently of packages.
 5. Own `var/secdesk-update` (`update.privileged_root`) as the deploy user (`0750`); PHP-FPM must not write it. Set `update.runtime_user` to the PHP-FPM pool user. Ancestors must not be writable by that user (aaPanel `/www/wwwroot` owned by `www` is unsafe for the updater — place the app under a deploy/root-owned path such as `/opt/secdesk`; do not bulk-chmod shared panel directories).
 6. Install narrowly scoped health-check sudoers (`resources/update/secdesk-health-sudoers.almalinux.example`) and set `update.health_check_allow_sudo` + absolute `update.health_check_php`. Do not grant deploy unrestricted sudo; do not install generic setuid helpers.
-7. After apply, reload PHP-FPM / reset OPcache so workers load new code.
+7. Keep PHP session files under `storage/sessions` (or another ephemeral path). Deploy does not need to read them; the updater excludes them from recovery archives. Ensure persistent uploads remain group-readable by deploy (`0660` deploy:runtime).
+8. Confirm `var/secdesk-update/recovery` is `0700` deploy-owned after provision/apply (runtime must not read dumps).
+9. After apply, reload PHP-FPM / reset OPcache so workers load new code.
 
 Update channels must not upload vulnerability, inventory or infrastructure data. Normal day-to-day operation must not require outbound Internet.
 

@@ -36,6 +36,7 @@ Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stabl
 | `config/config.php` | deploy:runtime | `0640` | group-read; **never** world-readable |
 | `storage/` | deploy:runtime | dirs `2770` (setgid), files `0660` | group read/write (uploads, logs, SQLite WAL) |
 | `privileged_root/` | deploy:runtime | `2750` (setgid) | traverse; no write |
+| `privileged_root/recovery/` | deploy only | dirs `0700`, files `0600` | **not** runtime-readable (dumps/zips/config) |
 | `writers.lock`, `maintenance.json`, journal | deploy:runtime | `0640` | group-read only |
 | `tools/*.php` | deploy:runtime | `0750` | group execute; no write |
 
@@ -184,6 +185,21 @@ After apply on PHP-FPM hosts, reload the pool or reset OPcache so workers load t
 
 - **SQLite:** `PRAGMA wal_checkpoint(FULL)` then `VACUUM INTO` only (no live-file-copy fallback). DB/WAL/SHM and updater runtime paths are excluded from storage archives. Connections are closed before restore; integrity is checked afterward.
 - **MariaDB:** `mariadb-dump --single-transaction --databases <name>` / restore via `mariadb --one-database` after dropping base tables in the dedicated SecDesk database only. Regex SQL splitting is not used.
+
+## Storage recovery archive policy
+
+`storage.zip` archives **persistent** data only (`StorageBackupPolicy`):
+
+| Include | Exclude (ephemeral) |
+| --- | --- |
+| `storage/uploads/` (attachments) | `storage/sessions/` (PHP-FPM `0600` session files) |
+| `storage/logs/` (retention) | `storage/tmp/`, `temp/`, `cache/`, `caches/` |
+| Other non-ephemeral trees | `storage/updates/` (inbox/staging), `storage/install/` |
+| | `sess_*` files, `*.tmp` / `*.temp` |
+
+SQLite remains a separate verified artifact (`database.sqlite` via `VACUUM INTO`), never via live copy inside `storage.zip`.
+
+Unreadable **persistent** files fail closed with a diagnostic (no silent skip). Empty persistent storage still produces a valid (possibly entry-light) `storage.zip`. Incomplete recovery dirs are written as `rp-*.partial` and quarantined to `rp-*.failed` on error — never selectable for rollback. Rollback skips any ephemeral zip entries defensively and never resurrects PHP sessions.
 
 ## First upgrade to alpha.3
 

@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux health-check on HEAD `42153c5d2aaa9b79b277e161c39b9e8a5a89a96c` — executed `--ready` UID probe; scoped sudoers recipe (no generic setuid); runner ownership/ancestor validation. **Feature scope frozen.** CI green: 107 tests, 528 assertions, 0 skipped (PHP 8.4/8.5).
+Latest focus: AlmaLinux UAT backup fix — ephemeral storage exclusion (sessions), private recovery `0700`/`0600`, incomplete point quarantine. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
@@ -17,6 +17,7 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - MariaDB apply/rollback disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override).
 - Disposable SQLite UAT: `bin/uat-prepare-disposable-update.php` + `docs/updater-uat.md`.
 - Health-check `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux uses narrowly scoped sudoers + `health_check_php`; setuid runners rejected.
+- `StorageBackupPolicy`: exclude sessions/tmp/cache/updates/install from `storage.zip`; unreadable persistent fails closed; recovery artifacts deploy-private; `rp-*.failed` quarantine.
 
 ### Not done
 - Merge / publish
@@ -24,4 +25,4 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - 0.2.0 Nessus Import
 
 ## Next
-Owner AlmaLinux UAT: install health-check runner, re-run PHPUnit (`--exclude-group identity`) and disposable offline apply (see `docs/updater-uat.md`). Do not merge/publish. Do not start Nessus.
+Owner AlmaLinux UAT: re-run offline apply with PHP session files present (see `docs/updater-uat.md`). Do not merge/publish. Do not start Nessus.

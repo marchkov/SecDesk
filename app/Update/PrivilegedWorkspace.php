@@ -36,7 +36,6 @@ final class PrivilegedWorkspace
         foreach (
             [
                 $root,
-                $this->paths->backupRoot(),
                 $this->paths->trustedStagingRoot(),
                 $this->paths->extractRoot(),
                 $this->paths->toolsRoot(),
@@ -48,6 +47,14 @@ final class PrivilegedWorkspace
             }
             $this->assertDirectoryHardened($dir);
         }
+        // Recovery points are deploy/root private (not group-readable by PHP-FPM).
+        $recoveryRoot = $this->paths->backupRoot();
+        if (!is_dir($recoveryRoot)) {
+            PathGuard::assertSafeDirectory($recoveryRoot, true, 0700);
+            $created[] = $recoveryRoot;
+        }
+        @chmod($recoveryRoot, 0700);
+        $this->assertDirectoryHardened($recoveryRoot);
 
         // Group read only — runtime needs LOCK_SH via fopen('r'); deploy owns write for LOCK_EX.
         WriterGate::provision($this->paths->writersLockPath(), 0640);

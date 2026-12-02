@@ -231,6 +231,18 @@ final class UpdateIdentityLinuxTest extends TestCase
         );
         $this->assertSame(0, $marker['code'], 'UPDATE_MARKER missing after apply: ' . $apply['output']);
 
+        $recoveryRoot = $priv . '/recovery';
+        $recoveryMode = $this->runAs($deploy, 'stat -c %a ' . escapeshellarg($recoveryRoot));
+        $this->assertSame(0, $recoveryMode['code'], $recoveryMode['output']);
+        $this->assertSame('700', trim($recoveryMode['output']));
+        $recoveryDenied = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                'exit(is_readable(' . var_export($recoveryRoot, true) . ')?0:1);'
+            )
+        );
+        $this->assertSame(1, $recoveryDenied['code'], 'runtime must not read recovery/: ' . $recoveryDenied['output']);
+
         $sharedOk = $this->runAs(
             $runtime,
             'php -r ' . escapeshellarg(

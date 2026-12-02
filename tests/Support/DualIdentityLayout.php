@@ -114,11 +114,22 @@ final class DualIdentityLayout
                 }
             }
         }
-        foreach (['recovery', 'staging', 'extract'] as $dir) {
+        foreach (['staging', 'extract'] as $dir) {
             $path = $privilegedRoot . '/' . $dir;
             if (is_dir($path)) {
                 self::sudo('chmod 0750 ' . escapeshellarg($path));
             }
+        }
+        // Recovery archives are deploy-only (0700); runtime must not read dumps/zips.
+        $recovery = $privilegedRoot . '/recovery';
+        if (is_dir($recovery)) {
+            self::sudo('chmod 0700 ' . escapeshellarg($recovery));
+            self::sudo(
+                'find ' . escapeshellarg($recovery) . ' -type d -exec chmod 0700 {} +'
+            );
+            self::sudo(
+                'find ' . escapeshellarg($recovery) . ' -type f -exec chmod 0600 {} +'
+            );
         }
     }
 

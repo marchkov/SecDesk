@@ -188,6 +188,15 @@ function secdesk_recovery_extract_zip(string $zipPath, string $targetRoot, ?arra
             if (str_contains($posix, '..') || str_starts_with($posix, '/')) {
                 throw new RuntimeException('Unsafe recovery path');
             }
+            // Never resurrect ephemeral PHP sessions / tmp / updater inbox from archives.
+            $rel = str_starts_with($posix, 'storage/') ? substr($posix, strlen('storage/')) : $posix;
+            $top = explode('/', $rel, 2)[0];
+            if (
+                in_array($top, ['sessions', 'tmp', 'temp', 'cache', 'caches', 'updates', 'install'], true)
+                || str_starts_with(basename($posix), 'sess_')
+            ) {
+                continue;
+            }
             if (strcasecmp(basename($posix), '.user.ini') === 0 && is_file($targetRoot . '/' . $posix)) {
                 continue;
             }
@@ -475,6 +484,17 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
         $realRecovery = realpath($recoveryPath);
         if ($backupRoot === false || $realRecovery === false || !str_starts_with($realRecovery, $backupRoot)) {
             throw new RuntimeException('Recovery path escapes privileged recovery root');
+        }
+        $rpBase = basename($realRecovery);
+        if (
+            preg_match('/^rp-[A-Za-z0-9.\-]{1,96}$/', $rpBase) !== 1
+            || str_contains($rpBase, '.partial')
+            || str_contains($rpBase, '.failed')
+            || !is_file($recoveryPath . '/meta.json')
+        ) {
+            throw new RuntimeException(
+                'Recovery point is incomplete or quarantined and cannot be used for rollback: ' . $rpBase
+            );
         }
         $meta = secdesk_recovery_read_json($recoveryPath . '/meta.json');
         if ($meta === []) {

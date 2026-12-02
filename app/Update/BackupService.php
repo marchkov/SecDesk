@@ -10,6 +10,9 @@ use ZipArchive;
 
 /**
  * Creates verified recovery points before updates.
+ *
+ * Recovery artifacts are deploy/root private (dirs 0700, files 0600) from creation.
+ * Storage archives follow StorageBackupPolicy (ephemeral excluded; unreadable persistent fails closed).
  */
 final class BackupService
 {
@@ -30,109 +33,181 @@ final class BackupService
         string $installedVersion,
         ?array $previousInventory = null,
     ): array {
-        PathGuard::assertSafeDirectory($this->backupRoot, true, 0750);
+        $this->ensurePrivateBackupRoot();
         $id = 'rp-' . gmdate('Ymd\THis') . '-' . bin2hex(random_bytes(4));
         PathGuard::assertRecoveryId($id);
-        $dir = $this->backupRoot . DIRECTORY_SEPARATOR . $id;
-        PathGuard::assertSafeDirectory($dir, true, 0750);
+        $finalDir = $this->backupRoot . DIRECTORY_SEPARATOR . $id;
+        $partialDir = $finalDir . '.partial';
+        if (is_dir($partialDir) || is_dir($finalDir)) {
+            throw new RuntimeException('Recovery point directory already exists for id ' . $id);
+        }
+        PathGuard::assertSafeDirectory($partialDir, true, 0700);
+        $this->privatizePath($partialDir);
 
-        $codeZip = $dir . DIRECTORY_SEPARATOR . 'application.zip';
-        // Every path the updater may replace must be present for rollback.
-        $codeMap = [
-            'app' => $this->projectRoot . '/app',
-            'bin' => $this->projectRoot . '/bin',
-            'database' => $this->projectRoot . '/database',
-            'docs' => $this->projectRoot . '/docs',
-            'lang' => $this->projectRoot . '/lang',
-            'public' => $this->projectRoot . '/public',
-            'resources' => $this->projectRoot . '/resources',
-            'vendor' => $this->projectRoot . '/vendor',
-            'composer.json' => $this->projectRoot . '/composer.json',
-            'composer.lock' => $this->projectRoot . '/composer.lock',
-            'CHANGELOG.md' => $this->projectRoot . '/CHANGELOG.md',
-            'README.md' => $this->projectRoot . '/README.md',
-            'LICENSE' => $this->projectRoot . '/LICENSE',
-            'ARCHITECTURE.md' => $this->projectRoot . '/ARCHITECTURE.md',
-            'REQUIREMENTS.md' => $this->projectRoot . '/REQUIREMENTS.md',
-            'SECURITY.md' => $this->projectRoot . '/SECURITY.md',
-            'DATABASE.md' => $this->projectRoot . '/DATABASE.md',
-            'CONTEXT.md' => $this->projectRoot . '/CONTEXT.md',
-            'AGENTS.md' => $this->projectRoot . '/AGENTS.md',
-            'STATUS.md' => $this->projectRoot . '/STATUS.md',
-            'ROADMAP.md' => $this->projectRoot . '/ROADMAP.md',
-            'config/config.example.php' => $this->projectRoot . '/config/config.example.php',
-        ];
-        $existing = [];
-        foreach ($codeMap as $logical => $absolute) {
-            if (is_file($absolute) || is_dir($absolute)) {
-                $existing[$logical] = $absolute;
+        try {
+            $codeZip = $partialDir . DIRECTORY_SEPARATOR . 'application.zip';
+            $codeMap = [
+                'app' => $this->projectRoot . '/app',
+                'bin' => $this->projectRoot . '/bin',
+                'database' => $this->projectRoot . '/database',
+                'docs' => $this->projectRoot . '/docs',
+                'lang' => $this->projectRoot . '/lang',
+                'public' => $this->projectRoot . '/public',
+                'resources' => $this->projectRoot . '/resources',
+                'vendor' => $this->projectRoot . '/vendor',
+                'composer.json' => $this->projectRoot . '/composer.json',
+                'composer.lock' => $this->projectRoot . '/composer.lock',
+                'CHANGELOG.md' => $this->projectRoot . '/CHANGELOG.md',
+                'README.md' => $this->projectRoot . '/README.md',
+                'LICENSE' => $this->projectRoot . '/LICENSE',
+                'ARCHITECTURE.md' => $this->projectRoot . '/ARCHITECTURE.md',
+                'REQUIREMENTS.md' => $this->projectRoot . '/REQUIREMENTS.md',
+                'SECURITY.md' => $this->projectRoot . '/SECURITY.md',
+                'DATABASE.md' => $this->projectRoot . '/DATABASE.md',
+                'CONTEXT.md' => $this->projectRoot . '/CONTEXT.md',
+                'AGENTS.md' => $this->projectRoot . '/AGENTS.md',
+                'STATUS.md' => $this->projectRoot . '/STATUS.md',
+                'ROADMAP.md' => $this->projectRoot . '/ROADMAP.md',
+                'config/config.example.php' => $this->projectRoot . '/config/config.example.php',
+            ];
+            $existing = [];
+            foreach ($codeMap as $logical => $absolute) {
+                if (is_file($absolute) || is_dir($absolute)) {
+                    $existing[$logical] = $absolute;
+                }
             }
-        }
-        if ($existing === []) {
-            throw new RuntimeException('No application paths available for recovery backup.');
-        }
-        $this->zipPaths($codeZip, $existing, excludeUserIni: true);
+            if ($existing === []) {
+                throw new RuntimeException('No application paths available for recovery backup.');
+            }
+            $this->zipPaths($codeZip, $existing, excludeUserIni: true, allowEmpty: false);
 
-        $configSrc = $this->projectRoot . '/config/config.php';
-        if (!is_file($configSrc) || is_link($configSrc) || !copy($configSrc, $dir . '/config.php')) {
-            throw new RuntimeException('Unable to back up configuration.');
-        }
-        $this->assertCompleteFile($dir . '/config.php');
+            $configSrc = $this->projectRoot . '/config/config.php';
+            $configDst = $partialDir . '/config.php';
+            if (!is_file($configSrc) || is_link($configSrc) || !copy($configSrc, $configDst)) {
+                throw new RuntimeException('Unable to back up configuration.');
+            }
+            $this->privatizePath($configDst);
+            $this->assertCompleteFile($configDst);
 
-        $driver = (string) ($config['database']['driver'] ?? 'sqlite');
-        if ($driver === 'sqlite') {
-            $this->backupSqlite($config, $dir . '/database.sqlite');
-        } elseif ($driver === 'mariadb') {
-            $this->backupMariadb($config, $dir . '/database.sql');
-        } else {
-            throw new RuntimeException('Unsupported database driver for backup.');
-        }
+            $driver = (string) ($config['database']['driver'] ?? 'sqlite');
+            if ($driver === 'sqlite') {
+                $this->backupSqlite($config, $partialDir . '/database.sqlite');
+            } elseif ($driver === 'mariadb') {
+                $this->backupMariadb($config, $partialDir . '/database.sql');
+            } else {
+                throw new RuntimeException('Unsupported database driver for backup.');
+            }
 
-        $storageZip = $dir . DIRECTORY_SEPARATOR . 'storage.zip';
-        $this->zipPaths(
-            $storageZip,
-            ['storage' => $this->projectRoot . '/storage'],
-            excludeUserIni: false,
-            excludeAbsoluteRoots: [
-                $this->backupRoot,
-                $this->privilegedRoot,
-                $this->projectRoot . '/storage/updates',
-                $this->sqlitePath($config),
-            ],
+            $storageZip = $partialDir . DIRECTORY_SEPARATOR . 'storage.zip';
+            $this->zipPaths(
+                $storageZip,
+                ['storage' => $this->projectRoot . '/storage'],
+                excludeUserIni: false,
+                allowEmpty: true,
+                applyStoragePolicy: true,
+                excludeAbsoluteRoots: [
+                    $this->backupRoot,
+                    $this->privilegedRoot,
+                    $this->projectRoot . '/storage/updates',
+                    $this->sqlitePath($config),
+                ],
+            );
+
+            $meta = [
+                'id' => $id,
+                'created_at' => gmdate('c'),
+                'installed_version' => $installedVersion,
+                'driver' => $driver,
+                'application_sha256' => hash_file('sha256', $codeZip),
+                'config_sha256' => hash_file('sha256', $configDst),
+                'storage_sha256' => hash_file('sha256', $storageZip),
+                'database_file' => $driver === 'sqlite' ? 'database.sqlite' : 'database.sql',
+                'previous_files' => $previousInventory ?? [],
+                'file_modes' => $this->captureModes([
+                    $this->projectRoot . '/config/config.php',
+                    $this->sqlitePath($config),
+                ]),
+                'storage_policy' => 'persistent_v1',
+            ];
+            if ($driver === 'mariadb') {
+                $meta['mariadb_database'] = (string) ($config['database']['mariadb']['database'] ?? '');
+            }
+            $dbFile = $partialDir . '/' . $meta['database_file'];
+            $meta['database_sha256'] = hash_file('sha256', $dbFile);
+            foreach (['application_sha256', 'config_sha256', 'storage_sha256', 'database_sha256'] as $key) {
+                if (!is_string($meta[$key]) || strlen($meta[$key]) !== 64) {
+                    throw new RuntimeException('Recovery point verification hash missing: ' . $key);
+                }
+            }
+            $metaJson = json_encode($meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            if (!is_string($metaJson)) {
+                throw new RuntimeException('Unable to encode recovery metadata.');
+            }
+            $metaPath = $partialDir . '/meta.json';
+            PathGuard::writeFileVerified($metaPath, $metaJson . "\n");
+            $this->privatizePath($metaPath);
+            $this->assertCompleteFile($metaPath);
+            $this->verifyRecoveryPoint($partialDir, $meta);
+
+            if (!rename($partialDir, $finalDir)) {
+                throw new RuntimeException('Unable to publish verified recovery point ' . $id);
+            }
+            $this->privatizePath($finalDir);
+            return ['id' => $id, 'path' => $finalDir, 'meta' => $meta];
+        } catch (\Throwable $e) {
+            $this->quarantineIncomplete($partialDir, $id, $e->getMessage());
+            throw $e;
+        }
+    }
+
+    /**
+     * Move or mark an incomplete recovery directory so it cannot be selected for rollback.
+     * Never deletes previously verified recovery points.
+     */
+    public function quarantineIncomplete(string $dir, string $id, string $reason): void
+    {
+        if ($dir === '' || !is_dir($dir)) {
+            return;
+        }
+        $base = basename($dir);
+        if (!str_ends_with($base, '.partial') && !str_starts_with($base, 'rp-')) {
+            return;
+        }
+        // Never touch a published verified point.
+        $published = $this->backupRoot . DIRECTORY_SEPARATOR . $id;
+        if (is_dir($published) && realpath($dir) === realpath($published)) {
+            return;
+        }
+        $failed = $this->backupRoot . DIRECTORY_SEPARATOR . $id . '.failed';
+        if (is_dir($failed)) {
+            $failed .= '-' . bin2hex(random_bytes(3));
+        }
+        $note = $dir . DIRECTORY_SEPARATOR . 'INCOMPLETE.txt';
+        @file_put_contents(
+            $note,
+            'Incomplete recovery point quarantined at ' . gmdate('c') . "\n" . $reason . "\n"
         );
+        $this->privatizePath($note);
+        if (!@rename($dir, $failed)) {
+            // Last resort: leave .partial in place (still rejected by isSelectableRecoveryPoint).
+            return;
+        }
+        $this->privatizePath($failed);
+    }
 
-        $meta = [
-            'id' => $id,
-            'created_at' => gmdate('c'),
-            'installed_version' => $installedVersion,
-            'driver' => $driver,
-            'application_sha256' => hash_file('sha256', $codeZip),
-            'config_sha256' => hash_file('sha256', $dir . '/config.php'),
-            'storage_sha256' => hash_file('sha256', $storageZip),
-            'database_file' => $driver === 'sqlite' ? 'database.sqlite' : 'database.sql',
-            'previous_files' => $previousInventory ?? [],
-            'file_modes' => $this->captureModes([
-                $this->projectRoot . '/config/config.php',
-                $this->sqlitePath($config),
-            ]),
-        ];
-        if ($driver === 'mariadb') {
-            $meta['mariadb_database'] = (string) ($config['database']['mariadb']['database'] ?? '');
+    public static function isSelectableRecoveryPoint(string $dir): bool
+    {
+        $base = basename($dir);
+        if (preg_match(PathGuard::RECOVERY_ID_PATTERN, $base) !== 1) {
+            return false;
         }
-        $dbFile = $dir . '/' . $meta['database_file'];
-        $meta['database_sha256'] = hash_file('sha256', $dbFile);
-        foreach (['application_sha256', 'config_sha256', 'storage_sha256', 'database_sha256'] as $key) {
-            if (!is_string($meta[$key]) || strlen($meta[$key]) !== 64) {
-                throw new RuntimeException('Recovery point verification hash missing: ' . $key);
-            }
+        if (str_contains($base, '.partial') || str_contains($base, '.failed')) {
+            return false;
         }
-        $metaJson = json_encode($meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-        if (!is_string($metaJson)) {
-            throw new RuntimeException('Unable to encode recovery metadata.');
+        if (!is_dir($dir) || is_link($dir) || !is_file($dir . '/meta.json')) {
+            return false;
         }
-        PathGuard::writeFileVerified($dir . '/meta.json', $metaJson . "\n");
-        $this->assertCompleteFile($dir . '/meta.json');
-        return ['id' => $id, 'path' => $dir, 'meta' => $meta];
+        return true;
     }
 
     /**
@@ -140,6 +215,9 @@ final class BackupService
      */
     public function verifyRecoveryPoint(string $dir, array $meta): void
     {
+        if (!self::isSelectableRecoveryPoint($dir) && !str_ends_with(basename($dir), '.partial')) {
+            throw new RuntimeException('Recovery point is not selectable: ' . basename($dir));
+        }
         PathGuard::assertNoSymlinkAncestors($dir);
         $checks = [
             'application.zip' => $meta['application_sha256'] ?? null,
@@ -170,6 +248,8 @@ final class BackupService
         string $zipPath,
         array $map,
         bool $excludeUserIni,
+        bool $allowEmpty = false,
+        bool $applyStoragePolicy = false,
         array $excludeAbsoluteRoots = [],
     ): void {
         $excludeReals = [];
@@ -187,8 +267,9 @@ final class BackupService
             }
         }
 
+        $tmpZip = $zipPath . '.partial-' . bin2hex(random_bytes(4));
         $zip = new ZipArchive();
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        if ($zip->open($tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new RuntimeException('Unable to create backup archive.');
         }
         $added = 0;
@@ -198,6 +279,7 @@ final class BackupService
                     throw new RuntimeException('Refusing to archive symlink source: ' . $logical);
                 }
                 if (is_file($absolute)) {
+                    $this->assertReadablePersistent($absolute, $logical, $applyStoragePolicy, '');
                     if (!$zip->addFile($absolute, str_replace('\\', '/', $logical))) {
                         throw new RuntimeException('Unable to add file to backup archive.');
                     }
@@ -213,10 +295,7 @@ final class BackupService
                 /** @var \SplFileInfo $file */
                 foreach ($iterator as $file) {
                     $path = $file->getPathname();
-                    if ($file->isLink()) {
-                        continue;
-                    }
-                    if (!$file->isFile()) {
+                    if ($file->isLink() || !$file->isFile()) {
                         continue;
                     }
                     if ($excludeUserIni && strcasecmp($file->getFilename(), '.user.ini') === 0) {
@@ -225,28 +304,73 @@ final class BackupService
                     if ($this->isExcluded($path, $excludeReals)) {
                         continue;
                     }
-                    // Skip updater runtime under storage/updates entirely.
                     $posix = str_replace('\\', '/', $path);
                     if (str_contains($posix, '/storage/updates/')) {
                         continue;
                     }
                     $relative = substr($path, strlen($absolute) + 1);
+                    $relativePosix = str_replace('\\', '/', $relative);
+                    if ($applyStoragePolicy && StorageBackupPolicy::isEphemeralRelative($relativePosix)) {
+                        continue;
+                    }
                     $entry = str_replace('\\', '/', $logical . '/' . $relative);
+                    $this->assertReadablePersistent($path, $entry, $applyStoragePolicy, $relativePosix);
                     if (!$zip->addFile($path, $entry)) {
                         throw new RuntimeException('Unable to add archive entry: ' . $entry);
                     }
                     $added++;
                 }
             }
-        } finally {
-            if ($zip->close() !== true) {
-                throw new RuntimeException('Unable to finalize backup archive.');
-            }
+        } catch (\Throwable $e) {
+            $zip->close();
+            @unlink($tmpZip);
+            throw $e;
         }
-        if (!is_file($zipPath) || filesize($zipPath) === 0 || $added === 0) {
+        if ($zip->close() !== true) {
+            @unlink($tmpZip);
+            throw new RuntimeException('Unable to finalize backup archive.');
+        }
+        if (!is_file($tmpZip)) {
+            throw new RuntimeException('Backup archive is missing after finalize.');
+        }
+        if (!$allowEmpty && ($added === 0 || filesize($tmpZip) === 0)) {
+            @unlink($tmpZip);
             throw new RuntimeException('Backup archive is empty or incomplete.');
         }
+        if ($allowEmpty && $added === 0 && filesize($tmpZip) === 0) {
+            @unlink($tmpZip);
+            throw new RuntimeException('Backup archive finalize produced an empty file.');
+        }
+        if (!rename($tmpZip, $zipPath)) {
+            @unlink($tmpZip);
+            throw new RuntimeException('Unable to publish backup archive.');
+        }
+        $this->privatizePath($zipPath);
         $this->assertCompleteFile($zipPath);
+    }
+
+    private function assertReadablePersistent(
+        string $path,
+        string $label,
+        bool $applyStoragePolicy,
+        string $relativePosix,
+    ): void {
+        if ($applyStoragePolicy && $relativePosix !== '' && StorageBackupPolicy::isEphemeralRelative($relativePosix)) {
+            return;
+        }
+        if (!is_readable($path)) {
+            $owner = function_exists('fileowner') ? @fileowner($path) : null;
+            $perms = @fileperms($path);
+            $mode = is_int($perms) ? substr(sprintf('%o', $perms), -4) : '????';
+            throw new RuntimeException(
+                'Persistent storage file is not readable by the deploy identity during backup: '
+                . $label
+                . ' (mode=' . $mode
+                . ', uid=' . (is_int($owner) ? (string) $owner : '?')
+                . '). Ephemeral paths such as storage/sessions are excluded; '
+                . 'unreadable persistent data fails closed.'
+            );
+        }
     }
 
     /**
@@ -304,6 +428,7 @@ final class BackupService
         if (!is_file($destination)) {
             throw new RuntimeException('SQLite backup was not created.');
         }
+        $this->privatizePath($destination);
         $this->assertCompleteFile($destination);
         $verify = new PDO('sqlite:' . $destination);
         $verify->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -358,9 +483,7 @@ final class BackupService
         ];
         $env = null;
         if ($password !== '') {
-            // Avoid argv password exposure where possible.
             $env = array_merge($_ENV, $_SERVER, ['MYSQL_PWD' => $password]);
-            // Filter non-string env values.
             $env = array_filter($env, static fn ($v): bool => is_string($v));
         }
 
@@ -382,6 +505,7 @@ final class BackupService
         if ($code !== 0 || !is_file($destination) || filesize($destination) === 0) {
             throw new RuntimeException('MariaDB dump failed: ' . trim($stderr !== '' ? $stderr : $stdout));
         }
+        $this->privatizePath($destination);
         $this->assertCompleteFile($destination);
     }
 
@@ -391,19 +515,18 @@ final class BackupService
     private function findBinary(array $names): ?string
     {
         foreach ($names as $name) {
-            $which = stripos(PHP_OS_FAMILY, 'Windows') === 0 ? 'where' : 'command -v';
-            $cmd = $which . ' ' . escapeshellarg($name);
             $lines = [];
             $code = 0;
-            exec($cmd . ' 2>NUL', $lines, $code);
-            if ($code === 0 && isset($lines[0]) && is_string($lines[0]) && $lines[0] !== '') {
-                return trim($lines[0]);
-            }
-            // POSIX fallback
-            $lines = [];
             exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null', $lines, $code);
             if ($code === 0 && isset($lines[0]) && trim($lines[0]) !== '') {
                 return trim($lines[0]);
+            }
+            if (stripos(PHP_OS_FAMILY, 'Windows') === 0) {
+                $lines = [];
+                exec('where ' . escapeshellarg($name) . ' 2>NUL', $lines, $code);
+                if ($code === 0 && isset($lines[0]) && is_string($lines[0]) && $lines[0] !== '') {
+                    return trim($lines[0]);
+                }
             }
         }
         return null;
@@ -438,6 +561,24 @@ final class BackupService
             ];
         }
         return $out;
+    }
+
+    private function ensurePrivateBackupRoot(): void
+    {
+        PathGuard::assertSafeDirectory($this->backupRoot, true, 0700);
+        $this->privatizePath($this->backupRoot);
+    }
+
+    private function privatizePath(string $path): void
+    {
+        if (!file_exists($path) || is_link($path)) {
+            return;
+        }
+        if (is_dir($path)) {
+            @chmod($path, 0700);
+            return;
+        }
+        @chmod($path, 0600);
     }
 
     private function assertCompleteFile(string $path): void

@@ -93,7 +93,12 @@ php bin/update.php apply --plan=upd-0.1.0-alpha.4-<suffix>
 php bin/update.php status
 test -f docs/UPDATE_MARKER.txt
 test -f resources/update/.uat-release-marker
+# Recovery point must be deploy-private:
+stat -c '%a %U' var/secdesk-update/recovery
+# expect 700 secdesk-deploy (not group-readable)
 ```
+
+PHP-FPM may create `storage/sessions/*` mode `0600` as the runtime user. Those files are **excluded** from `storage.zip`; apply must not fail on them. Unreadable files under `storage/uploads/` (persistent) must still fail closed before mutation.
 
 ## Forced failure and recovery
 

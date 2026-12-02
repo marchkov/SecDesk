@@ -23,6 +23,7 @@
 - Dual-identity layout: deploy:runtime ownership with group-read code/config and group-write storage; no world-readable config fallback; privileged_root/storage setgid for group inheritance.
 - Final stabilization: backup all updater-managed paths including `resources/`; containment before apply mutations; supplementary groups + ACL awareness; MariaDB updater gated until verified; disposable SQLite UAT fixture script.
 - Health checks: `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux scoped sudoers + absolute `health_check_php`; reject setuid runners; validate helper ownership/ancestors; never substitute deploy identity.
+- Recovery backups: exclude ephemeral storage (PHP sessions/tmp/cache/updates/install); fail closed on unreadable persistent files; recovery dirs/files `0700`/`0600` deploy-private; incomplete points quarantined as `rp-*.failed`.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 
