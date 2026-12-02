@@ -134,34 +134,72 @@ final class UpdateCoreTest extends TestCase
     }
 
     /**
-     * Backup/apply refuse symlink vendor trees; use a real directory with a stub autoload
-     * that does not depend on composer/autoload_real.php.
+     * Backup/apply refuse symlink vendor trees; materialize a real composer vendor copy.
      */
     private function materializeVendorDirectory(): void
     {
         $vendor = $this->harness->root() . '/vendor';
+        $source = dirname(__DIR__) . '/vendor';
         if (is_link($vendor)) {
             unlink($vendor);
         }
-        if (!is_dir($vendor)) {
-            mkdir($vendor, 0770, true);
+        if (is_dir($vendor) && !is_link($vendor) && is_file($vendor . '/composer/autoload_real.php')) {
+            return;
         }
-        file_put_contents(
-            $vendor . '/autoload.php',
-            <<<'PHP'
-<?php
-spl_autoload_register(static function (string $class): void {
-    if (!str_starts_with($class, 'SecDesk\\')) {
-        return;
+        if (is_dir($vendor)) {
+            // Replace incomplete stub trees.
+            $this->deleteTree($vendor);
+        }
+        if (!is_dir($source)) {
+            mkdir($vendor, 0770, true);
+            file_put_contents($vendor . '/autoload.php', "<?php\n");
+            return;
+        }
+        $this->copyTree($source, $vendor);
     }
-    $relative = str_replace('\\', '/', substr($class, strlen('SecDesk\\')));
-    $path = dirname(__DIR__) . '/app/' . $relative . '.php';
-    if (is_file($path)) {
-        require $path;
-    }
-});
-PHP
+
+    private function copyTree(string $from, string $to): void
+    {
+        if (!is_dir($to)) {
+            mkdir($to, 0770, true);
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
         );
+        foreach ($iterator as $item) {
+            $dest = $to . DIRECTORY_SEPARATOR . $iterator->getSubPathName();
+            if ($item->isDir()) {
+                if (!is_dir($dest)) {
+                    mkdir($dest, 0770, true);
+                }
+            } else {
+                $dir = dirname($dest);
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0770, true);
+                }
+                copy($item->getPathname(), $dest);
+            }
+        }
+    }
+
+    private function deleteTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $item) {
+            if ($item->isDir()) {
+                @rmdir($item->getPathname());
+            } else {
+                @unlink($item->getPathname());
+            }
+        }
+        @rmdir($dir);
     }
 
     #[Group('sqlite')]
