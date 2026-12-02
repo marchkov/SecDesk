@@ -377,7 +377,14 @@ final class UpdateEngine
         if (is_dir($candidate)) {
             return $candidate;
         }
-        if (is_dir($extractDir . '/app')) {
+        // extractVerified writes inventory files directly under $extractDir (prefix stripped).
+        if (
+            is_dir($extractDir . '/app')
+            || is_dir($extractDir . '/config')
+            || is_dir($extractDir . '/docs')
+            || is_file($extractDir . '/CHANGELOG.md')
+            || is_file($extractDir . '/composer.json')
+        ) {
             return $extractDir;
         }
         throw new RuntimeException('Extracted package root not found.');

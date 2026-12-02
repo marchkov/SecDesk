@@ -95,14 +95,25 @@ final class UpdateIdentityLinuxTest extends TestCase
             'php ' . escapeshellarg($harness->root() . '/bin/update.php') . ' provision'
         );
         $this->assertSame(0, $provision['code'], $provision['output']);
+        // Ensure runtime can traverse to writers.lock (group-read) without world access.
+        $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root()));
+        $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root() . '/var'));
+        $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/writers.lock'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/maintenance.json'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/.provisioned'));
+        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools'));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/recovery-engine.php'));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/health-check.php'));
-        $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
+        $readable = $this->runAs(
+            $runtime,
+            'php -r ' . escapeshellarg(
+                'exit(is_readable(' . var_export($priv . '/writers.lock', true) . ')?0:2);'
+            )
+        );
+        $this->assertSame(0, $readable['code'], 'runtime must group-read writers.lock: ' . $readable['output']);
 
         $prepare = $this->runAs(
             $deploy,
