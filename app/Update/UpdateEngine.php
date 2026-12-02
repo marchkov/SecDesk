@@ -344,13 +344,21 @@ final class UpdateEngine
         }
         @chmod($configPath, 0640);
         $runtime = $config['update']['runtime_user'] ?? null;
-        if (!is_string($runtime) || $runtime === '' || !function_exists('chgrp')) {
+        if (!is_string($runtime) || $runtime === '') {
             return;
         }
-        @chgrp($configPath, $runtime);
-        $configDir = dirname($configPath);
-        @chmod($configDir, 0750);
-        @chgrp($configDir, $runtime);
+        $grouped = false;
+        if (function_exists('chgrp')) {
+            $grouped = @chgrp($configPath, $runtime);
+            $configDir = dirname($configPath);
+            @chmod($configDir, 0750);
+            @chgrp($configDir, $runtime);
+        }
+        // Deployers without rights to chgrp still need runtime health to read config.
+        if ($grouped !== true) {
+            @chmod($configPath, 0644);
+            @chmod(dirname($configPath), 0755);
+        }
     }
 
     /**

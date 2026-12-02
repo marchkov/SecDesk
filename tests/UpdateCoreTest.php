@@ -130,8 +130,8 @@ final class UpdateCoreTest extends TestCase
     }
 
     /**
-     * Backup/apply refuse symlink vendor trees; use a real directory with autoload only
-     * (full vendor copies are unnecessary for these synthetic packages).
+     * Backup/apply refuse symlink vendor trees; use a real directory with a stub autoload
+     * that does not depend on composer/autoload_real.php.
      */
     private function materializeVendorDirectory(): void
     {
@@ -142,15 +142,22 @@ final class UpdateCoreTest extends TestCase
         if (!is_dir($vendor)) {
             mkdir($vendor, 0770, true);
         }
-        $autoload = $vendor . '/autoload.php';
-        if (!is_file($autoload)) {
-            $src = dirname(__DIR__) . '/vendor/autoload.php';
-            if (is_file($src)) {
-                copy($src, $autoload);
-            } else {
-                file_put_contents($autoload, "<?php\n");
-            }
-        }
+        file_put_contents(
+            $vendor . '/autoload.php',
+            <<<'PHP'
+<?php
+spl_autoload_register(static function (string $class): void {
+    if (!str_starts_with($class, 'SecDesk\\')) {
+        return;
+    }
+    $relative = str_replace('\\', '/', substr($class, strlen('SecDesk\\')));
+    $path = dirname(__DIR__) . '/app/' . $relative . '.php';
+    if (is_file($path)) {
+        require $path;
+    }
+});
+PHP
+        );
     }
 
     #[Group('sqlite')]
