@@ -137,12 +137,19 @@ final class UpdateCoreTest extends TestCase
         if (!is_dir($path)) {
             return;
         }
+        // SELF_FIRST is required: default LEAVES_ONLY skips directories, leaving nested
+        // vendor/composer at 0770 so nobody cannot traverse to autoload_real.php.
         @chmod($path, 0755);
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)
+            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
         );
         foreach ($iterator as $item) {
             @chmod($item->getPathname(), $item->isDir() ? 0755 : 0644);
+        }
+        if (PHP_OS_FAMILY !== 'Windows') {
+            // Belt-and-suspenders for umask/ACL oddities on CI runners.
+            exec('chmod -R a+rX ' . escapeshellarg($path) . ' 2>/dev/null');
         }
     }
 
@@ -174,7 +181,7 @@ final class UpdateCoreTest extends TestCase
     private function copyTree(string $from, string $to): void
     {
         if (!is_dir($to)) {
-            mkdir($to, 0770, true);
+            mkdir($to, 0755, true);
         }
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS),
@@ -184,14 +191,15 @@ final class UpdateCoreTest extends TestCase
             $dest = $to . DIRECTORY_SEPARATOR . $iterator->getSubPathName();
             if ($item->isDir()) {
                 if (!is_dir($dest)) {
-                    mkdir($dest, 0770, true);
+                    mkdir($dest, 0755, true);
                 }
             } else {
                 $dir = dirname($dest);
                 if (!is_dir($dir)) {
-                    mkdir($dir, 0770, true);
+                    mkdir($dir, 0755, true);
                 }
                 copy($item->getPathname(), $dest);
+                @chmod($dest, 0644);
             }
         }
     }

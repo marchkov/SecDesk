@@ -162,7 +162,12 @@ final class UpdateIdentityLinuxTest extends TestCase
         );
         $this->assertSame(0, $apply['code'], $apply['output']);
         $this->assertStringContainsString('succeeded', $apply['output']);
-        $this->assertFileExists($harness->root() . '/docs/UPDATE_MARKER.txt');
+        // docs/ is created 0750 deploy:runtime during apply; assert as deploy (runner may lack o+x).
+        $marker = $this->runAs(
+            $deploy,
+            'test -f ' . escapeshellarg($harness->root() . '/docs/UPDATE_MARKER.txt')
+        );
+        $this->assertSame(0, $marker['code'], 'UPDATE_MARKER missing after apply: ' . $apply['output']);
 
         $sharedOk = $this->runAs(
             $runtime,

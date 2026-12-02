@@ -12,6 +12,7 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Provisioned trees fail closed if `writers.lock` missing, symlink, or inaccessible (`public/index.php` + `Application`).
 - Privileged state/tools: mode 0640/0750, reject group-write; `.provisioned` marker.
 - `UpdateIdentityLinuxTest`: `runAs` returns int exit codes; runtime HTTP via `Application::handle`.
+- Test harness: vendor tree chmod uses SELF_FIRST (nested dirs were left 0770 under LEAVES_ONLY); identity marker asserted as deploy.
 - Dual-identity CI users unchanged; fresh Quality + Package CI required on final HEAD.
 
 ### Not done
