@@ -33,7 +33,18 @@ final class UpdateIdentityLinuxTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->harness?->cleanup();
+        if ($this->harness === null) {
+            return;
+        }
+        $root = $this->harness->root();
+        // Apply/runtime may leave storage owned by deploy:runtime without o+rx for the runner.
+        if (PHP_OS_FAMILY !== 'Windows' && is_dir($root)) {
+            exec('sudo -n rm -rf -- ' . escapeshellarg($root) . ' 2>/dev/null');
+        }
+        if (is_dir($root)) {
+            $this->harness->cleanup();
+        }
+        $this->harness = null;
     }
 
     #[Group('sqlite')]
