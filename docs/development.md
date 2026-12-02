@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- PHP 8.4 with extensions: `pdo`, `mbstring`, `openssl`, `json`
+- PHP 8.4+ (CI matrix: 8.4 and 8.5) with extensions: `pdo`, `mbstring`, `openssl`, `json`
 - Database engine driver (choose one or both for local testing):
   - SQLite (default): `pdo_sqlite` (optional tooling: `sqlite3`)
   - MariaDB: `pdo_mysql` and a reachable MariaDB instance

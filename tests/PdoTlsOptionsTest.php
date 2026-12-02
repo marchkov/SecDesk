@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SecDesk\Tests;
 
 use PDO;
+use Pdo\Mysql;
 use PHPUnit\Framework\TestCase;
 use SecDesk\Database\ConnectionFactory;
 
@@ -18,8 +19,8 @@ final class PdoTlsOptionsTest extends TestCase
             PDO::ATTR_EMULATE_PREPARES => false,
         ];
         $overlay = [
-            PDO::MYSQL_ATTR_SSL_CA => '/tmp/ca.pem',
-            PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => true,
+            Mysql::ATTR_SSL_CA => '/tmp/ca.pem',
+            Mysql::ATTR_SSL_VERIFY_SERVER_CERT => true,
         ];
 
         $merged = ConnectionFactory::mergePdoOptions($base, $overlay);
@@ -27,8 +28,8 @@ final class PdoTlsOptionsTest extends TestCase
         $this->assertSame(PDO::ERRMODE_EXCEPTION, $merged[PDO::ATTR_ERRMODE]);
         $this->assertSame(PDO::FETCH_ASSOC, $merged[PDO::ATTR_DEFAULT_FETCH_MODE]);
         $this->assertFalse($merged[PDO::ATTR_EMULATE_PREPARES]);
-        $this->assertSame('/tmp/ca.pem', $merged[PDO::MYSQL_ATTR_SSL_CA]);
-        $this->assertTrue($merged[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT]);
+        $this->assertSame('/tmp/ca.pem', $merged[Mysql::ATTR_SSL_CA]);
+        $this->assertTrue($merged[Mysql::ATTR_SSL_VERIFY_SERVER_CERT]);
 
         // Demonstrate array_merge reindexes integer keys and corrupts ATTR_* mapping.
         $broken = array_merge($base, $overlay);

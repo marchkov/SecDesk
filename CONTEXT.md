@@ -1,7 +1,7 @@
 # Project context
 SecDesk is an internal security management workspace for administrators who currently receive periodic Nessus CSV/HTML/PDF reports across VLANs and plan to deploy Wazuh. The problem is finding affected systems quickly, recording work, and verifying remediation without opening dozens of reports. Nessus scans; Wazuh supplies endpoint inventory and vulnerability evidence; SecDesk organizes work, not scanning or SIEM.
 ## Agreed decisions
-- Plain PHP 8.4 lightweight MVC, PDO, SQLite default and MariaDB equally supported; Bootstrap 5, vanilla JS, Chart.js, local assets, Czech/English and light/dark.
+- Plain PHP 8.4+ lightweight MVC (CI on 8.4 and 8.5), PDO, SQLite default and MariaDB equally supported; Bootstrap 5, vanilla JS, Chart.js, local assets, Czech/English and light/dark.
 - Web installer; Apache/Nginx; no mandatory Docker, Node, heavyweight framework or external CDN.
 - Import multiple Nessus CSV files, preserve historical observations, offer views by VLAN, asset, vulnerability and campaign. Info hidden by default, retained for inventory.
 - Track remediation, comments, tasks, responsibility, deadlines, accepted risks and verification. Support bulk operations.

@@ -7,6 +7,7 @@ namespace SecDesk\Database;
 use InvalidArgumentException;
 use PDO;
 use PDOException;
+use Pdo\Mysql;
 use RuntimeException;
 
 /**
@@ -200,7 +201,8 @@ final class ConnectionFactory
             if (!is_file($sslCa)) {
                 throw new InvalidArgumentException('MariaDB ssl_ca file does not exist.');
             }
-            $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+            // Prefer Pdo\Mysql::* (PHP 8.4+); PDO::MYSQL_ATTR_* is deprecated in PHP 8.5.
+            $options[Mysql::ATTR_SSL_CA] = $sslCa;
         }
 
         $sslCert = $mariadb['ssl_cert'] ?? null;
@@ -211,7 +213,7 @@ final class ConnectionFactory
             if (!is_file($sslCert)) {
                 throw new InvalidArgumentException('MariaDB ssl_cert file does not exist.');
             }
-            $options[PDO::MYSQL_ATTR_SSL_CERT] = $sslCert;
+            $options[Mysql::ATTR_SSL_CERT] = $sslCert;
         }
 
         $sslKey = $mariadb['ssl_key'] ?? null;
@@ -222,18 +224,18 @@ final class ConnectionFactory
             if (!is_file($sslKey)) {
                 throw new InvalidArgumentException('MariaDB ssl_key file does not exist.');
             }
-            $options[PDO::MYSQL_ATTR_SSL_KEY] = $sslKey;
+            $options[Mysql::ATTR_SSL_KEY] = $sslKey;
         }
 
         if ($remote) {
             // Remote connections always verify the server certificate.
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
+            $options[Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = true;
         } elseif (array_key_exists('ssl_verify', $mariadb)) {
             $verify = $mariadb['ssl_verify'];
             if (!is_bool($verify)) {
                 throw new InvalidArgumentException('MariaDB ssl_verify must be a boolean.');
             }
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = $verify;
+            $options[Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = $verify;
         }
 
         return $options;

@@ -2,11 +2,13 @@
 
 ## Prerequisites
 
-- PHP 8.4+
+- PHP **8.4 minimum** (CI and target deployment also exercise **PHP 8.5**)
 - Extensions: `pdo`, `mbstring`, `openssl`, `json`
 - Engine driver: `pdo_sqlite` and/or `pdo_mysql`
-- Web server DocumentRoot = `public/`
+- Web server DocumentRoot = `public/` (Apache, PHP-FPM, or aaPanel-managed equivalents)
 - HTTPS in production (`security.require_https` / `cookie_secure`); trusted reverse proxies only via explicit `security.trusted_proxies`
+
+Typical production target for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, HTTPS, DocumentRoot `public/`.
 
 ## Bootstrap token
 

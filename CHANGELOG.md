@@ -7,6 +7,8 @@
 - Targeted security: PDO options merged with `array_replace` (integer `PDO::ATTR_*` keys preserved); remote MariaDB forces certificate verification and verifies negotiated TLS; installer requires HTTPS before any credential UI including the setup token; empty/HTTP application URLs no longer silently disable production HTTPS cookie policy.
 
 ### Changed
+- CI quality matrix now runs on PHP 8.4 and PHP 8.5 (full SQLite + MariaDB suite on both); minimum supported PHP remains 8.4.
+- MariaDB PDO TLS options use `Pdo\Mysql::ATTR_*` to avoid PHP 8.5 deprecation of `PDO::MYSQL_ATTR_*`.
 - Default application theme is now Dark (Bootstrap 5.3 `data-bs-theme`), including installer and login.
 - Theme and language switchers available before and after login; per-user preferences; administrator defaults remain in settings.
 - Reduced custom CSS to neutral Bootstrap-based styling (no gradient backgrounds).
