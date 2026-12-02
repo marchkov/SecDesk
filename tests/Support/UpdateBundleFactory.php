@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace SecDesk\Tests\Support;
 
-use SecDesk\Update\ReleaseBundleBuilder;
 use SecDesk\Update\ReleaseChannel;
+use SecDesk\Update\ReleaseManifest;
+use ZipArchive;
 
 /**
- * Builds ephemeral signed bundles for updater tests.
+ * Builds ephemeral minimal signed bundles for updater tests (no full composer package).
  */
 final class UpdateBundleFactory
 {
@@ -29,31 +30,67 @@ final class UpdateBundleFactory
         string $outputDir,
         string $version = '0.1.0-alpha.3',
         string $channel = ReleaseChannel::ALPHA,
+        int $schemaVersion = 5,
     ): array {
-        if (!is_dir($outputDir)) {
-            mkdir($outputDir, 0750, true);
-        }
+        unset($projectRoot); // reserved for future inventory-from-tree tests
         if (!extension_loaded('sodium')) {
             throw new \RuntimeException('ext-sodium is required for update bundle tests.');
         }
+        if (!is_dir($outputDir)) {
+            mkdir($outputDir, 0750, true);
+        }
+
+        $prefix = 'SecDesk-' . $version . '/';
+        $files = [
+            'app/Application.php' => "<?php\nnamespace SecDesk;\nfinal class Application {}\n",
+            'public/index.php' => "<?php\nrequire dirname(__DIR__).'/vendor/autoload.php';\n",
+            'composer.json' => "{\"name\":\"marchkov/secdesk\",\"require\":{\"php\":\"^8.4\"}}\n",
+            'config/config.example.php' => "<?php\nreturn ['app'=>['version'=>'" . $version . "'],'update'=>['channel'=>'alpha']];\n",
+        ];
+        $zipPath = $outputDir . '/SecDesk-' . $version . '.zip';
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new \RuntimeException('Unable to create test package ZIP.');
+        }
+        $hashes = [];
+        foreach ($files as $relative => $contents) {
+            $zip->addFromString($prefix . $relative, $contents);
+            $hashes[$relative] = hash('sha256', $contents);
+        }
+        $zip->close();
+        $packageHash = hash_file('sha256', $zipPath);
+        if (!is_string($packageHash)) {
+            throw new \RuntimeException('Unable to hash test package.');
+        }
+
         $keypair = \sodium_crypto_sign_keypair();
         $secret = \sodium_crypto_sign_secretkey($keypair);
         $public = \sodium_crypto_sign_publickey($keypair);
-        $built = (new ReleaseBundleBuilder())->buildSigned(
-            $projectRoot,
-            $version,
-            $channel,
-            $outputDir,
-            $secret
+        $manifest = new ReleaseManifest(
+            appId: ReleaseManifest::APP_ID,
+            version: $version,
+            channel: ReleaseChannel::normalize($channel),
+            packageSha256: $packageHash,
+            schemaVersion: $schemaVersion,
+            files: $hashes,
+            compatibility: ['min_php' => '8.4.0'],
+            createdAt: gmdate('c'),
         );
+        $canonical = $manifest->canonicalJson();
+        $signature = \sodium_crypto_sign_detached($canonical, $secret);
+        $manifestPath = $outputDir . '/manifest.json';
+        $signaturePath = $outputDir . '/manifest.json.sig';
+        file_put_contents($manifestPath, $canonical);
+        file_put_contents($signaturePath, base64_encode($signature));
+
         return [
             'secret' => $secret,
             'public' => $public,
             'public_b64' => base64_encode($public),
-            'zip' => $built['zip'],
-            'manifest' => $built['manifest'],
-            'signature' => $built['signature'],
-            'sha256' => $built['sha256'],
+            'zip' => $zipPath,
+            'manifest' => $manifestPath,
+            'signature' => $signaturePath,
+            'sha256' => $packageHash,
             'version' => $version,
         ];
     }
