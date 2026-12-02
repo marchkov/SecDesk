@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux health-check — executed `--ready` UID probe; scoped sudoers recipe (no generic setuid); runner ownership/ancestor validation. **Feature scope frozen.**
+Latest focus: AlmaLinux health-check on HEAD `42153c5d2aaa9b79b277e161c39b9e8a5a89a96c` — executed `--ready` UID probe; scoped sudoers recipe (no generic setuid); runner ownership/ancestor validation. **Feature scope frozen.** CI green: 107 tests, 528 assertions, 0 skipped (PHP 8.4/8.5).
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
