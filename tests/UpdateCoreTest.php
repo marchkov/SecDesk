@@ -128,7 +128,15 @@ final class UpdateCoreTest extends TestCase
         foreach (['app', 'public', 'database', 'vendor', 'bin', 'lang'] as $tree) {
             $this->chmodTreeReadable($this->harness->root() . '/' . $tree);
         }
-        @chmod($this->harness->root() . '/storage', 0777);
+        // nobody health opens SQLite with WAL — needs traverse+write on storage/database.
+        $storage = $this->harness->root() . '/storage';
+        if (PHP_OS_FAMILY !== 'Windows') {
+            exec('chmod -R a+rwX ' . escapeshellarg($storage) . ' 2>/dev/null');
+        } else {
+            @chmod($storage, 0777);
+            @chmod($storage . '/database', 0777);
+            @chmod($storage . '/logs', 0777);
+        }
     }
 
     private function chmodTreeReadable(string $path): void

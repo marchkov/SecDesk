@@ -126,6 +126,16 @@ final class PrivilegedWorkspace
                 @chgrp($path, $gid);
             }
         }
+        // setgid so atomic renames under the privileged root inherit the runtime group
+        // without requiring the deploy user to chgrp after every state write.
+        if (is_dir($root)) {
+            $mode = @fileperms($root);
+            if ($mode !== false) {
+                @chmod($root, ($mode & 0777) | 02000);
+            } else {
+                @chmod($root, 02750);
+            }
+        }
     }
 
     public function assertWorkspaceHardened(): void

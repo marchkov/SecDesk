@@ -15,6 +15,7 @@ Provision once as deploy:
 ```bash
 php bin/update.php provision
 # writers.lock mode 0640 (group-read only); deploy owns the tree; set update.runtime_user
+# privileged_root gets setgid (2750) so state renames keep the runtime group
 ```
 
 Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stable inode), `journal.json`, **authoritative** `maintenance.json` (0640, group-readable, not group-writable), `.provisioned`, `recovery/`, `staging/`, `extract/`, `tools/recovery-engine.php`, `tools/health-check.php`, `installed-inventory.json`.

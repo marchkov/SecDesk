@@ -62,6 +62,8 @@ jobs:
         run: |
           sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-deploy || true
           sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-www || true
+          # Deploy must be able to chgrp privileged state to the runtime group after atomic writes.
+          sudo usermod -aG secdesk-www secdesk-deploy || true
           echo 'runner ALL=(secdesk-deploy,secdesk-www) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
           sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
           # Allow deploy to run health checks as runtime without password.

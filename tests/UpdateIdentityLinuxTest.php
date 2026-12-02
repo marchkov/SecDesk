@@ -99,7 +99,8 @@ final class UpdateIdentityLinuxTest extends TestCase
         $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root()));
         $this->runAs('root', 'chmod 755 ' . escapeshellarg($harness->root() . '/var'));
         $this->runAs('root', 'chown -R ' . escapeshellarg($deploy) . ':' . escapeshellarg($runtime) . ' ' . escapeshellarg($priv));
-        $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv));
+        // 2750 setgid: maintenance/journal renames inherit runtime group for 0640 group-read.
+        $this->runAs('root', 'chmod 2750 ' . escapeshellarg($priv));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/writers.lock'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/maintenance.json'));
         $this->runAs('root', 'chmod 640 ' . escapeshellarg($priv . '/.provisioned'));
