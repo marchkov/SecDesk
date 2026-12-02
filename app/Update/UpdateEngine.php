@@ -167,7 +167,12 @@ final class UpdateEngine
                 // Close DB connections before backup/restore windows by not retaining PDO.
                 $recovery = $this->backups->createRecoveryPoint($config, $installed, $previousInventory);
                 $this->backups->verifyRecoveryPoint($recovery['path'], $recovery['meta']);
-                (new PrivilegedWorkspace($this->paths, $config))->provision();
+                $workspace = new PrivilegedWorkspace($this->paths, $config);
+                if (!PrivilegedWorkspace::isProvisioned($this->paths->privilegedRoot())) {
+                    $workspace->provision();
+                } else {
+                    $workspace->assertWorkspaceHardened();
+                }
             } catch (\Throwable $e) {
                 $journal->update([
                     'phase' => RecoveryJournal::PHASE_FAILED_BEFORE_BACKUP,

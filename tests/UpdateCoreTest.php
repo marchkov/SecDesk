@@ -95,12 +95,10 @@ final class UpdateCoreTest extends TestCase
             'public_key_path' => $pub,
             'privileged_root' => $this->harness->root() . '/var/secdesk-update',
             'drain_seconds' => 1,
-            // Containment checks parents only; health runs as this identity (prefer process user so
-            // 0750 privileged tools remain executable without root chgrp). Do not reuse dual-identity
-            // SECDESK_TEST_* users here — those are for UpdateIdentityLinuxTest.
-            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
-                ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'nobody'))
-                : 'nobody')),
+            // Containment: parents must not be writable by runtime. Use nobody so harness /var owned
+            // by the process user is not treated as a runtime-writable parent. Dual-identity CI users
+            // stay in UpdateIdentityLinuxTest only.
+            'runtime_user' => (string) (getenv('SECDESK_CORE_RUNTIME_USER') ?: 'nobody'),
             'deploy_user' => (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
                 ? ((string) (posix_getpwuid(posix_geteuid())['name'] ?? 'root'))
                 : 'root'),
@@ -116,6 +114,12 @@ final class UpdateCoreTest extends TestCase
     private function provisionForTests(UpdateServiceFactory $factory): void
     {
         $factory->provisionPrivilegedWorkspace();
+        // nobody cannot chgrp; allow world-execute on tools (no group/world write) for health sudo.
+        $tools = $factory->paths()->toolsRoot();
+        @chmod($factory->paths()->privilegedRoot(), 0751);
+        @chmod($tools, 0751);
+        @chmod($tools . '/health-check.php', 0755);
+        @chmod($tools . '/recovery-engine.php', 0755);
     }
 
     /**

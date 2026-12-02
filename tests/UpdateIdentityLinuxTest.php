@@ -107,13 +107,21 @@ final class UpdateIdentityLinuxTest extends TestCase
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/recovery-engine.php'));
         $this->runAs('root', 'chmod 750 ' . escapeshellarg($priv . '/tools/health-check.php'));
         $this->runAs('root', 'chmod -R u+rwX,g+rwX ' . escapeshellarg($harness->root() . '/storage'));
+        // Runtime health/HTTP need to read app + config (group/world read, no write).
+        foreach (['app', 'bin', 'config', 'public', 'vendor', 'resources'] as $dir) {
+            $path = $harness->root() . '/' . $dir;
+            if (is_dir($path)) {
+                $this->runAs('root', 'chmod -R a+rX ' . escapeshellarg($path));
+            }
+        }
         $readable = $this->runAs(
             $runtime,
             'php -r ' . escapeshellarg(
-                'exit(is_readable(' . var_export($priv . '/writers.lock', true) . ')?0:2);'
+                'exit(is_readable(' . var_export($priv . '/writers.lock', true) . ')&&is_readable('
+                . var_export($harness->root() . '/config/config.php', true) . ')?0:2);'
             )
         );
-        $this->assertSame(0, $readable['code'], 'runtime must group-read writers.lock: ' . $readable['output']);
+        $this->assertSame(0, $readable['code'], 'runtime must read writers.lock and config: ' . $readable['output']);
 
         $prepare = $this->runAs(
             $deploy,
