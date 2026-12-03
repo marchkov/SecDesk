@@ -24,8 +24,18 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Disposable UAT: signed `0.1.0-alpha.4` success package, signed `0.1.0-alpha.5` post-mutation health-failure package, and `bin/uat-interrupt-apply.php` (waits for a real mutation phase and recovery point; not in the release ZIP).
 - Clean AlmaLinux 10 deployment procedure: `docs/deployment-almalinux.md` (Caddy, PHP-FPM 8.5, SQLite, SELinux enforcing, separate deploy/runtime users, release ZIP only).
 
+### Verified
+- Linux CI on `6439eb695e474f97b53e8723ccee279130564d5c`, push and pull_request: Quality PHP 8.4 and PHP 8.5 each **OK (124 tests, 757 assertions)** with SQLite and MariaDB; PHPStan clean; Release package job succeeded.
+  - Push CI: https://github.com/marchkov/SecDesk/actions/runs/47061688980
+  - Pull request CI: https://github.com/marchkov/SecDesk/actions/runs/47061699682
+  - Push release package: https://github.com/marchkov/SecDesk/actions/runs/47061688881
+  - Pull request release package: https://github.com/marchkov/SecDesk/actions/runs/47061699623
+- Portable ZIP from pull_request run 47061699623: `SecDesk-0.1.0-alpha.3.zip` SHA-256 `563876b882bfd43843b024bbb5569458046860fc757b184d4ac620032a79049b` (matches the artifact `.sha256`).
+- This workstation is Windows. Privileged updater tests require directory mode 0750, which this PHP cannot create, so those assertions were not executed locally. The counts above are the Linux CI runs.
+
 ### Not done
 - Merge / publish
+- Owner AlmaLinux UAT of the inventory restore (re-provision, then the documented Apply → Rollback, health-failure, and crash procedures)
 - MariaDB updater verification on disposable host
 - 0.2.0 Nessus Import
 
