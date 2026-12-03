@@ -417,6 +417,34 @@ final class FilesystemMetadataTest extends TestCase
         $this->assertDirectoryExists($rp['path']);
     }
 
+    #[Group('sqlite')]
+    public function testRestrictiveUmaskDirectoryBecomesRuntimeTraversable(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid')) {
+            $this->markTestSkipped('POSIX required.');
+        }
+        $harness = $this->harness;
+        $this->assertNotNull($harness);
+        $name = (string) (posix_getpwuid((int) posix_geteuid())['name'] ?? '');
+        $this->assertNotSame('', $name);
+        $dir = $harness->root() . '/app/Views/networks';
+        $previous = umask(0077);
+        try {
+            if (!mkdir($dir, 0750, true) && !is_dir($dir)) {
+                $this->fail('mkdir failed');
+            }
+            clearstatcache(true, $dir);
+            $this->assertSame(0700, fileperms($dir) & 0777);
+            (new FilesystemMetadata())->ensureRuntimeDirectory($dir, 'app/Views/networks', [
+                'update' => ['runtime_user' => $name],
+            ]);
+            clearstatcache(true, $dir);
+            $this->assertSame(0750, fileperms($dir) & 0777);
+        } finally {
+            umask($previous);
+        }
+    }
+
     private function materializeVendor(string $root): void
     {
         $vendor = $root . '/vendor';

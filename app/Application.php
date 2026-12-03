@@ -275,6 +275,7 @@ final class Application
 
     private function dispatch(Request $request): Response
     {
+        $this->view()->setRequestPath($request->path());
         $path = $request->path();
         $themeController = new ThemeController(
             $this->csrf(),
@@ -442,7 +443,7 @@ final class Application
         if ($debug) {
             return Response::text($exception->getMessage(), 500);
         }
-        return Response::html($this->renderError(500, 'error.forbidden'), 500);
+        return Response::html($this->renderError(500, 'error.server'), 500);
     }
 
     private function securityHeaders(Response $response): Response

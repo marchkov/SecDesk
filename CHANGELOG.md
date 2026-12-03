@@ -10,6 +10,11 @@
 
 ### Changed
 - `composer.json` license is MIT. README documents the license and third-party notices.
+- Main navigation uses a 95% bar: Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import stay primary. Users, Settings, Database, Updates, and Audit are under Administration. Profile and Logout are under the user menu. Language, theme, the active section, and a collapsed menu are preserved.
+- An upgrade creates or repairs new directories so the runtime user can traverse them. `mkdir` no longer leaves umask `0700` directories, and enforcing SELinux copies the parent label onto those paths.
+
+### Fixed
+- Networks, Hosts, Vulnerabilities, Scans, and Import no longer fail after an upgrade from schema 5 when the new view directories were not group-traversable. An unexpected failure is no longer reported as "Access denied." Authorization failures stay HTTP 403.
 
 ### Security
 - Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.

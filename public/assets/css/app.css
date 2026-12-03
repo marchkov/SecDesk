@@ -31,6 +31,30 @@ body {
   font-weight: 700;
 }
 
+.sd-navbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 95%;
+  max-width: 95%;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.sd-navbar .navbar-collapse {
+  min-width: 0;
+}
+
+.sd-navbar .navbar-nav {
+  min-width: 0;
+}
+
+.sd-navbar .nav-link,
+.sd-navbar .dropdown-item,
+.sd-navbar .navbar-brand {
+  overflow-wrap: anywhere;
+}
+
 .sd-theme-switch {
   min-width: 7rem;
 }

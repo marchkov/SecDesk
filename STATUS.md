@@ -75,5 +75,14 @@ The full local PHPUnit run still reports the existing Windows updater errors: pr
 ### Verified in CI
 Linux CI on `a0e1805` passed for PHP 8.4 and PHP 8.5: 126 tests, 863 assertions, SQLite and MariaDB. https://github.com/marchkov/SecDesk/actions/runs/47085135897. The portable package built from that commit is https://github.com/marchkov/SecDesk/actions/runs/47085136039. The 0.2.0 roadmap checkbox stays open until the owner accepts the application. No real reports were used.
 
+### Oracle UAT
+Owner UAT of the offline upgrade from schema 5 to schema 6: migration and the runtime health check (8/8) passed. The five new sections returned HTTP 500 with the text "Access denied." The dashboard, which lives in a directory created at install, still opened.
+
+Cause: apply created new directories with `mkdir`, which keeps the process umask, and did not `chmod` or `chgrp` them. Files were hardened to `0640` and the runtime group; directories such as `app/Views/networks` could remain mode `0700`. PHP-FPM then could not read the new views. Production error handling mapped that exception to HTTP 500 and reused the forbidden-page text, so it looked like RBAC. A genuinely missing permission is still HTTP 403. When SELinux is enforcing, a new directory also copies its parent label with `chcon --reference`. SELinux stays enforcing.
+
+Navigation is grouped: primary vulnerability sections, an Administration menu, and a user menu, at 95% width with a collapsed menu.
+
+Local check after the fix, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `UpgradeRoutesTest` and the SQLite Nessus UI case passed. The MariaDB upgrade case was skipped because MariaDB is not configured here. The POSIX umask directory test was skipped because this host is Windows. A disposable server confirmed the five routes return HTTP 200 for an administrator, the Czech dark navigation, the light English navigation, and the collapsed menu at 390px without horizontal overflow. Not merged and not published. Linux CI for this commit is the remaining check.
+
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.

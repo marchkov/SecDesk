@@ -8,10 +8,17 @@ use SecDesk\Support\Escaper;
 
 final class View
 {
+    private string $requestPath = '/';
+
     public function __construct(
         private readonly string $viewsPath,
         private readonly Translator $translator,
     ) {
+    }
+
+    public function setRequestPath(string $path): void
+    {
+        $this->requestPath = $path === '' ? '/' : $path;
     }
 
     /**
@@ -23,7 +30,10 @@ final class View
         if ($layout === null) {
             return $content;
         }
-        return $this->renderFile($layout, array_merge($data, ['content' => $content]));
+        return $this->renderFile($layout, array_merge($data, [
+            'content' => $content,
+            'navPath' => $data['navPath'] ?? $this->requestPath,
+        ]));
     }
 
     /**
