@@ -427,7 +427,12 @@ final class FilesystemMetadataTest extends TestCase
         $this->assertNotNull($harness);
         $name = (string) (posix_getpwuid((int) posix_geteuid())['name'] ?? '');
         $this->assertNotSame('', $name);
-        $dir = $harness->root() . '/app/Views/networks';
+        // Use a fresh path: the real Views/networks tree is already copied into the harness.
+        $relative = 'app/Views/umask-repair-probe';
+        $dir = $harness->root() . '/' . $relative;
+        if (is_dir($dir)) {
+            $this->fail('probe directory must not already exist');
+        }
         $previous = umask(0077);
         try {
             if (!mkdir($dir, 0750, true) && !is_dir($dir)) {
@@ -435,7 +440,7 @@ final class FilesystemMetadataTest extends TestCase
             }
             clearstatcache(true, $dir);
             $this->assertSame(0700, fileperms($dir) & 0777);
-            (new FilesystemMetadata())->ensureRuntimeDirectory($dir, 'app/Views/networks', [
+            (new FilesystemMetadata())->ensureRuntimeDirectory($dir, $relative, [
                 'update' => ['runtime_user' => $name],
             ]);
             clearstatcache(true, $dir);
