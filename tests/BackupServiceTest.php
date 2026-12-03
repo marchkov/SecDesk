@@ -87,17 +87,18 @@ final class BackupServiceTest extends TestCase
             'health_check_php' => self::envOrNull('SECDESK_HEALTH_CHECK_PHP'),
         ];
         file_put_contents($harness->root() . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
-        $this->materializeVendorDirectory($harness->root());
+        $this->materializeVendorDirectory($harness);
         $factory = new UpdateServiceFactory($harness->root(), $config, $installed['pdo']);
         $factory->provisionPrivilegedWorkspace();
         DualIdentityLayout::apply($harness->root(), $deploy, $runtime);
         return ['config' => $config, 'pdo' => $installed['pdo'], 'factory' => $factory];
     }
 
-    private function materializeVendorDirectory(string $root): void
+    private function materializeVendorDirectory(FoundationHarness $harness): void
     {
-        $vendor = $root . '/vendor';
+        $vendor = $harness->root() . '/vendor';
         $source = dirname(__DIR__) . '/vendor';
+        $harness->detachEscapedPath($vendor);
         if (is_link($vendor)) {
             unlink($vendor);
         }

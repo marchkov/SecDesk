@@ -127,7 +127,8 @@ final class FoundationHarness
 
     public function cleanup(): void
     {
-        $this->deleteTree($this->root);
+        $confine = realpath($this->root);
+        $this->deleteTree($this->root, $confine !== false ? $confine : $this->root);
     }
 
     private function mirrorProject(string $target): void
@@ -207,21 +208,64 @@ final class FoundationHarness
         }
     }
 
-    private function deleteTree(string $path): void
+    /**
+     * Windows mklink /J is not is_link() and often not is_dir(), but realpath()
+     * is the target. Detach that junction before copying or deleting a harness vendor tree.
+     */
+    public function detachEscapedPath(string $path): void
     {
-        if (!is_dir($path)) {
+        $confine = realpath($this->root);
+        if ($confine === false || (!file_exists($path) && !is_link($path) && realpath($path) === false)) {
             return;
         }
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-        foreach ($iterator as $item) {
-            if ($item->isDir()) {
-                @rmdir($item->getPathname());
-            } else {
-                @unlink($item->getPathname());
+        if (!$this->pathEscapes($path, $confine) && !is_link($path)) {
+            return;
+        }
+        if (!@rmdir($path) && !@unlink($path)) {
+            throw new \RuntimeException('Unable to detach path that escapes the test harness: ' . $path);
+        }
+    }
+
+    private function pathEscapes(string $path, string $confine): bool
+    {
+        $real = realpath($path);
+        if ($real === false) {
+            return false;
+        }
+        $confineNorm = rtrim(str_replace('\\', '/', $confine), '/');
+        $realNorm = rtrim(str_replace('\\', '/', $real), '/');
+
+        return $realNorm !== $confineNorm && !str_starts_with($realNorm, $confineNorm . '/');
+    }
+
+    /**
+     * Remove a harness tree without following a vendor junction/symlink out of $confine.
+     * Windows directory junctions are not reported as symlinks and would otherwise
+     * delete or overwrite the project vendor directory.
+     */
+    private function deleteTree(string $path, string $confine): void
+    {
+        if (is_link($path) || $this->pathEscapes($path, $confine)) {
+            if (!@rmdir($path)) {
+                @unlink($path);
             }
+            return;
+        }
+        if (!is_dir($path)) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+            return;
+        }
+        $children = scandir($path);
+        if ($children === false) {
+            return;
+        }
+        foreach ($children as $child) {
+            if ($child === '.' || $child === '..') {
+                continue;
+            }
+            $this->deleteTree($path . DIRECTORY_SEPARATOR . $child, $confine);
         }
         @rmdir($path);
     }

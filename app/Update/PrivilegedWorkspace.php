@@ -65,23 +65,7 @@ final class PrivilegedWorkspace
             $created[] = $updateLock;
         }
 
-        $engineSrc = $this->paths->root() . '/resources/update/recovery-engine.php';
-        $healthSrc = $this->paths->root() . '/resources/update/health-check.php';
-        foreach (
-            [
-                $engineSrc => $this->paths->toolsRoot() . '/recovery-engine.php',
-                $healthSrc => $this->paths->toolsRoot() . '/health-check.php',
-            ] as $src => $dst
-        ) {
-            if (!is_file($src)) {
-                throw new RuntimeException('Missing packaged updater tool: ' . $src);
-            }
-            if (!copy($src, $dst)) {
-                throw new RuntimeException('Unable to install privileged tool: ' . $dst);
-            }
-            chmod($dst, 0750);
-            $created[] = $dst;
-        }
+        $created = array_merge($created, $this->refreshBundledTools());
 
         $maint = $this->paths->privilegedMaintenancePath();
         if (!is_file($maint)) {
@@ -98,6 +82,71 @@ final class PrivilegedWorkspace
         $this->applyRuntimeGroupOwnership($root);
         $this->assertWorkspaceHardened();
         return $created;
+    }
+
+    /**
+     * Atomically install resources/update tools into the privileged tools directory.
+     *
+     * Apply refreshes these copies before mutation so rollback uses the engine that
+     * is already on disk, and again after a successful install so the next run matches
+     * the release. Group ownership of an existing tool is preserved.
+     *
+     * @return list<string> installed tool paths
+     */
+    public function refreshBundledTools(): array
+    {
+        $installed = [];
+        $engineSrc = $this->paths->root() . '/resources/update/recovery-engine.php';
+        $healthSrc = $this->paths->root() . '/resources/update/health-check.php';
+        $map = [
+            $engineSrc => $this->paths->toolsRoot() . '/recovery-engine.php',
+            $healthSrc => $this->paths->toolsRoot() . '/health-check.php',
+        ];
+        foreach ($map as $src => $dst) {
+            if (!is_file($src) || is_link($src)) {
+                throw new RuntimeException('Missing packaged updater tool: ' . $src);
+            }
+            $raw = file_get_contents($src);
+            if (!is_string($raw) || $raw === '') {
+                throw new RuntimeException('Unable to read updater tool: ' . $src);
+            }
+            if (is_link($dst)) {
+                throw new RuntimeException('Refusing to replace symlinked privileged tool: ' . $dst);
+            }
+            PathGuard::writeFileVerified($dst, $raw);
+            chmod($dst, 0750);
+            $installed[] = $dst;
+        }
+        $this->applyRuntimeGroupToTools();
+
+        return $installed;
+    }
+
+    private function applyRuntimeGroupToTools(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !function_exists('posix_getpwnam') || !function_exists('chgrp')) {
+            return;
+        }
+        $name = $this->config['update']['runtime_user'] ?? null;
+        if (!is_string($name) || $name === '') {
+            return;
+        }
+        $pw = posix_getpwnam($name);
+        if (!is_array($pw)) {
+            return;
+        }
+        $gid = (int) $pw['gid'];
+        foreach (
+            [
+                $this->paths->toolsRoot(),
+                $this->paths->toolsRoot() . '/recovery-engine.php',
+                $this->paths->toolsRoot() . '/health-check.php',
+            ] as $path
+        ) {
+            if (file_exists($path) && !is_link($path)) {
+                @chgrp($path, $gid);
+            }
+        }
     }
 
     /**

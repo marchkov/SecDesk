@@ -174,6 +174,7 @@ final class UpdateCoreTest extends TestCase
     {
         $vendor = $this->harness->root() . '/vendor';
         $source = dirname(__DIR__) . '/vendor';
+        $this->harness->detachEscapedPath($vendor);
         if (is_link($vendor)) {
             unlink($vendor);
         }
@@ -556,6 +557,7 @@ final class UpdateCoreTest extends TestCase
         $journal = $factory->state()->read();
         $this->assertSame('rolled_back', $journal['phase'] ?? null);
         $this->assertNotEmpty($journal['recovery_id'] ?? null);
+        $this->assertFileDoesNotExist($this->installedInventoryPath());
     }
 
     #[Group('sqlite')]
@@ -621,8 +623,10 @@ final class UpdateCoreTest extends TestCase
             confirmDestructive: true
         );
         $this->assertSame('rolled_back', $result['status'] ?? null);
+        $this->assertSame('absent', $result['inventory'] ?? null);
         $this->assertFileDoesNotExist($root . '/resources/update/.uat-release-marker');
         $this->assertFileDoesNotExist($root . '/docs/UPDATE_MARKER.txt');
+        $this->assertFileDoesNotExist($this->installedInventoryPath());
         $this->assertFileExists($engineBefore);
         $this->assertFileExists($healthBefore);
         $this->assertSame($engineHash, hash_file('sha256', $engineBefore));
@@ -988,5 +992,345 @@ final class UpdateCoreTest extends TestCase
         $this->assertSame(['sudo', '-n', '-u', $other, '--'], array_slice($cmd, 0, 5));
         $this->assertSame($php, $cmd[5]);
         $this->assertSame('--ready', $cmd[7]);
+    }
+
+    #[Group('sqlite')]
+    public function testTwoConsecutiveApplyRollbackCyclesRestoreInventory(): void
+    {
+        $ctx = $this->installWithBundle(
+            '0.1.0-alpha.3',
+            UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
+        );
+        $root = $this->harness->root();
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $expected = $this->manifestFiles($ctx['bundle']['manifest']);
+        $engine = $root . '/resources/update/recovery-engine.php';
+        $health = $root . '/resources/update/health-check.php';
+        $engineHash = hash_file('sha256', $engine);
+        $this->assertIsString($engineHash);
+        $this->assertFileDoesNotExist($this->installedInventoryPath());
+
+        for ($cycle = 1; $cycle <= 2; $cycle++) {
+            $plan = $factory->planner()->prepareFromBundle(
+                $ctx['config'],
+                $ctx['bundle']['zip'],
+                $ctx['bundle']['manifest'],
+                $ctx['bundle']['signature'],
+                'offline'
+            );
+            $applied = $factory->engine()->apply($ctx['config'], $plan);
+            $this->assertSame('succeeded', $applied['status'], 'cycle ' . $cycle);
+            $this->assertSame($expected, $this->readInstalledInventory());
+            $this->assertFileExists($root . '/docs/UPDATE_MARKER.txt');
+            $this->assertFileExists($root . '/resources/update/.uat-release-marker');
+            $upgraded = $this->readConfigWithoutCache();
+            $this->assertSame('0.1.0-alpha.3', $upgraded['app']['version']);
+
+            $journal = $factory->state()->read();
+            $recoveryPath = (string) ($journal['recovery_path'] ?? '');
+            $metaRaw = file_get_contents($recoveryPath . '/meta.json');
+            $this->assertIsString($metaRaw);
+            /** @var array<string, mixed> $meta */
+            $meta = json_decode($metaRaw, true);
+            $this->assertIsArray($meta);
+            $this->assertSame([], $meta['previous_files'] ?? null, 'cycle ' . $cycle . ' must not capture a stale inventory');
+            $installedState = $meta['installed_inventory'] ?? null;
+            $this->assertIsArray($installedState);
+            $this->assertFalse($installedState['present'] ?? true);
+
+            $rolled = $factory->rollback()->rollback(
+                $ctx['config'],
+                warnSubsequentChanges: true,
+                confirmDestructive: true
+            );
+            $this->assertSame('rolled_back', $rolled['status'] ?? null, 'cycle ' . $cycle);
+            $this->assertSame('absent', $rolled['inventory'] ?? null, 'cycle ' . $cycle);
+            $this->assertSame('rolled_back', $factory->state()->read()['phase'] ?? null);
+            $this->assertFileDoesNotExist($root . '/docs/UPDATE_MARKER.txt');
+            $this->assertFileDoesNotExist($root . '/resources/update/.uat-release-marker');
+            $this->assertFileDoesNotExist($this->installedInventoryPath());
+            $this->assertFileExists($engine);
+            $this->assertFileExists($health);
+            $this->assertSame($engineHash, hash_file('sha256', $engine));
+            $restored = $this->readConfigWithoutCache();
+            $this->assertSame('0.1.0-alpha.2', $restored['app']['version']);
+            $ctx['config'] = $restored;
+            $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        }
+    }
+
+    #[Group('sqlite')]
+    public function testCrashRecoveryRemovesIntroducedMarkersAndRestoresInventoryAbsence(): void
+    {
+        $ctx = $this->installWithBundle();
+        $root = $this->harness->root();
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $keep = $root . '/docs/preexisting-keep.txt';
+        file_put_contents($keep, "keep-me\n");
+        $backups = new \SecDesk\Update\BackupService(
+            $root,
+            $factory->paths()->backupRoot(),
+            $factory->paths()->privilegedRoot()
+        );
+        $rp = $backups->createRecoveryPoint($ctx['config'], '0.1.0-alpha.2', []);
+        $markerBody = "uat-crash\n";
+        $marker = $root . '/resources/update/.uat-release-marker';
+        $docsMarker = $root . '/docs/UPDATE_MARKER.txt';
+        file_put_contents($marker, $markerBody);
+        file_put_contents($docsMarker, "updated\n");
+        $incoming = [
+            'resources/update/.uat-release-marker' => hash('sha256', $markerBody),
+            'docs/UPDATE_MARKER.txt' => hash('sha256', "updated\n"),
+            'docs/preexisting-keep.txt' => hash('sha256', "keep-me\n"),
+            'resources/update/recovery-engine.php' => str_repeat('ab', 32),
+        ];
+        file_put_contents(
+            $this->installedInventoryPath(),
+            json_encode($incoming, JSON_PRETTY_PRINT) . "\n"
+        );
+        $factory->state()->write([
+            'phase' => 'health',
+            'recovery_id' => $rp['id'],
+            'recovery_path' => $rp['path'],
+            'incoming_files' => $incoming,
+            'from_version' => '0.1.0-alpha.2',
+            'target_version' => '0.1.0-alpha.4',
+        ]);
+
+        $result = $factory->rollback()->recoverJournal($ctx['config']);
+        $this->assertSame('rolled_back', $result['status'] ?? null);
+        $this->assertSame('absent', $result['inventory'] ?? null);
+        $this->assertSame('rolled_back', $factory->state()->read()['phase'] ?? null);
+        $this->assertFileDoesNotExist($marker);
+        $this->assertFileDoesNotExist($docsMarker);
+        $this->assertFileDoesNotExist($this->installedInventoryPath());
+        $this->assertSame("keep-me\n", file_get_contents($keep));
+        $this->assertFileExists($root . '/resources/update/recovery-engine.php');
+        $this->assertFileExists($root . '/resources/update/health-check.php');
+    }
+
+    #[Group('sqlite')]
+    public function testRollbackReconcilesStaleSnapshottedInventory(): void
+    {
+        $ctx = $this->installWithBundle();
+        $root = $this->harness->root();
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $keep = $root . '/docs/preexisting-keep.txt';
+        $keepBody = "keep-me\n";
+        file_put_contents($keep, $keepBody);
+        $markerBody = "stale-marker\n";
+        $stale = [
+            'docs/preexisting-keep.txt' => hash('sha256', $keepBody),
+            'resources/update/.uat-release-marker' => hash('sha256', $markerBody),
+            'docs/UPDATE_MARKER.txt' => hash('sha256', "stale-docs\n"),
+        ];
+        ksort($stale);
+        file_put_contents(
+            $this->installedInventoryPath(),
+            json_encode($stale, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n"
+        );
+        $backups = new \SecDesk\Update\BackupService(
+            $root,
+            $factory->paths()->backupRoot(),
+            $factory->paths()->privilegedRoot()
+        );
+        $rp = $backups->createRecoveryPoint($ctx['config'], '0.1.0-alpha.2', $stale);
+        $this->assertTrue($rp['meta']['installed_inventory']['present'] ?? false);
+        file_put_contents($root . '/resources/update/.uat-release-marker', $markerBody);
+        file_put_contents($root . '/docs/UPDATE_MARKER.txt', "stale-docs\n");
+        $factory->state()->write([
+            'phase' => 'applying',
+            'recovery_id' => $rp['id'],
+            'recovery_path' => $rp['path'],
+            'incoming_files' => $stale,
+            'from_version' => '0.1.0-alpha.2',
+            'target_version' => '0.1.0-alpha.4',
+        ]);
+
+        $result = $factory->rollback()->recoverJournal($ctx['config']);
+        $this->assertSame('rolled_back', $result['status'] ?? null);
+        $this->assertSame('reconciled', $result['inventory'] ?? null);
+        $this->assertFileDoesNotExist($root . '/resources/update/.uat-release-marker');
+        $this->assertFileDoesNotExist($root . '/docs/UPDATE_MARKER.txt');
+        $this->assertSame($keepBody, file_get_contents($keep));
+        $restored = $this->readInstalledInventory();
+        $this->assertSame(
+            ['docs/preexisting-keep.txt' => hash('sha256', $keepBody)],
+            $restored
+        );
+    }
+
+    #[Group('sqlite')]
+    public function testLegacyRecoveryPointDoesNotPreserveStaleInventoryEntries(): void
+    {
+        $ctx = $this->installWithBundle();
+        $root = $this->harness->root();
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $keep = $root . '/docs/preexisting-keep.txt';
+        $keepBody = "legacy-keep\n";
+        file_put_contents($keep, $keepBody);
+        $backups = new \SecDesk\Update\BackupService(
+            $root,
+            $factory->paths()->backupRoot(),
+            $factory->paths()->privilegedRoot()
+        );
+        $rp = $backups->createRecoveryPoint($ctx['config'], '0.1.0-alpha.2', []);
+        $metaPath = $rp['path'] . '/meta.json';
+        $metaRaw = file_get_contents($metaPath);
+        $this->assertIsString($metaRaw);
+        /** @var array<string, mixed> $meta */
+        $meta = json_decode($metaRaw, true);
+        unset($meta['installed_inventory']);
+        $markerBody = "legacy-marker\n";
+        $meta['previous_files'] = [
+            'docs/preexisting-keep.txt' => hash('sha256', $keepBody),
+            'resources/update/.uat-release-marker' => hash('sha256', $markerBody),
+        ];
+        file_put_contents(
+            $metaPath,
+            json_encode($meta, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n"
+        );
+        file_put_contents($root . '/resources/update/.uat-release-marker', $markerBody);
+        $factory->state()->write([
+            'phase' => 'migrating',
+            'recovery_id' => $rp['id'],
+            'recovery_path' => $rp['path'],
+            'incoming_files' => [
+                'docs/preexisting-keep.txt' => hash('sha256', $keepBody),
+                'resources/update/.uat-release-marker' => hash('sha256', $markerBody),
+            ],
+            'from_version' => '0.1.0-alpha.2',
+            'target_version' => '0.1.0-alpha.4',
+        ]);
+
+        $result = $factory->rollback()->recoverJournal($ctx['config']);
+        $this->assertSame('rolled_back', $result['status'] ?? null);
+        $this->assertSame('reconciled', $result['inventory'] ?? null);
+        $this->assertFileDoesNotExist($root . '/resources/update/.uat-release-marker');
+        $this->assertSame($keepBody, file_get_contents($keep));
+        $this->assertSame(
+            ['docs/preexisting-keep.txt' => hash('sha256', $keepBody)],
+            $this->readInstalledInventory()
+        );
+        $this->assertFileExists($root . '/resources/update/recovery-engine.php');
+    }
+
+    #[Group('sqlite')]
+    public function testInventorySnapshotMismatchFailsClosed(): void
+    {
+        $ctx = $this->installWithBundle();
+        $root = $this->harness->root();
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $keep = $root . '/docs/preexisting-keep.txt';
+        file_put_contents($keep, "still-here\n");
+        $backups = new \SecDesk\Update\BackupService(
+            $root,
+            $factory->paths()->backupRoot(),
+            $factory->paths()->privilegedRoot()
+        );
+        $rp = $backups->createRecoveryPoint($ctx['config'], '0.1.0-alpha.2', []);
+        $metaPath = $rp['path'] . '/meta.json';
+        $metaRaw = file_get_contents($metaPath);
+        $this->assertIsString($metaRaw);
+        /** @var array<string, mixed> $meta */
+        $meta = json_decode($metaRaw, true);
+        $meta['installed_inventory'] = [
+            'present' => true,
+            'sha256' => str_repeat('ab', 32),
+        ];
+        file_put_contents(
+            $metaPath,
+            json_encode($meta, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n"
+        );
+        $factory->state()->write([
+            'phase' => 'applying',
+            'recovery_id' => $rp['id'],
+            'recovery_path' => $rp['path'],
+            'incoming_files' => [
+                'docs/UPDATE_MARKER.txt' => hash('sha256', "nope\n"),
+            ],
+            'from_version' => '0.1.0-alpha.2',
+            'target_version' => '0.1.0-alpha.4',
+        ]);
+
+        try {
+            $factory->rollback()->recoverJournal($ctx['config']);
+            $this->fail('Expected corrupt inventory snapshot to fail closed.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('installed-inventory.json', strtolower($e->getMessage()));
+        }
+        $this->assertSame('manual_recovery', $factory->state()->read()['phase'] ?? null);
+        $this->assertSame("still-here\n", file_get_contents($keep));
+        $this->assertFileDoesNotExist($root . '/docs/UPDATE_MARKER.txt');
+    }
+
+    /**
+     * config.php is require-cached for the process. Copy it to a fresh path to read the bytes just written.
+     *
+     * @return array<string, mixed>
+     */
+    private function readConfigWithoutCache(): array
+    {
+        $src = $this->harness->root() . '/config/config.php';
+        $tmp = $this->harness->root() . '/storage/config-read-' . bin2hex(random_bytes(4)) . '.php';
+        if (!copy($src, $tmp)) {
+            $this->fail('Unable to copy config.php for assertion.');
+        }
+        try {
+            /** @var mixed $config */
+            $config = require $tmp;
+        } finally {
+            @unlink($tmp);
+        }
+        $this->assertIsArray($config);
+
+        /** @var array<string, mixed> $config */
+        return $config;
+    }
+
+    private function installedInventoryPath(): string
+    {
+        return $this->harness->root() . '/var/secdesk-update/installed-inventory.json';
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    private function readInstalledInventory(): ?array
+    {
+        $path = $this->installedInventoryPath();
+        if (!is_file($path)) {
+            return null;
+        }
+        $raw = file_get_contents($path);
+        $this->assertIsString($raw);
+        $data = json_decode($raw, true);
+        $this->assertIsArray($data);
+        ksort($data);
+
+        /** @var array<string, string> $data */
+        return $data;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function manifestFiles(string $manifestPath): array
+    {
+        $raw = file_get_contents($manifestPath);
+        $this->assertIsString($raw);
+        $data = json_decode($raw, true);
+        $this->assertIsArray($data);
+        $files = $data['files'] ?? null;
+        $this->assertIsArray($files);
+        ksort($files);
+
+        /** @var array<string, string> $files */
+        return $files;
     }
 }

@@ -93,7 +93,12 @@ jobs:
           if missing:
               print('Missing required entries:', *missing, sep='\n')
               raise SystemExit(1)
-          forbidden_parts = ['/tests/', '/.github/', '/config/config.php', '/phpunit.xml', '/vendor/phpunit/']
+          forbidden_parts = [
+              '/tests/', '/.github/', '/config/config.php', '/phpunit.xml', '/vendor/phpunit/',
+              '/bin/build-release-package.php',
+              '/bin/uat-prepare-disposable-update.php',
+              '/bin/uat-interrupt-apply.php',
+          ]
           hits = []
           for n in names:
               norm = '/' + n.replace('\\', '/')
@@ -127,6 +132,8 @@ jobs:
           test ! -e "$APP/.github"
           test ! -e "$APP/config/config.php"
           test ! -e "$APP/bin/build-release-package.php"
+          test ! -e "$APP/bin/uat-prepare-disposable-update.php"
+          test ! -e "$APP/bin/uat-interrupt-apply.php"
 
           # No Windows-style nested path left behind by bad separators
           if find "$VERIFY" -name '*\\*' | grep -q .; then

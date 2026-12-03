@@ -10,7 +10,7 @@ For upgrading an existing alpha.1 install, see `docs/upgrade.md` instead of rein
 - Web server DocumentRoot = `public/` (Apache, PHP-FPM, or aaPanel-managed equivalents)
 - HTTPS in production (`security.require_https` / `cookie_secure`); trusted reverse proxies only via explicit `security.trusted_proxies`
 
-Primary deployment is private LAN/VPN with direct HTTPS (no public inbound Internet required). Typical stack for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, DocumentRoot `public/`. See `docs/deployment.md`.
+Primary deployment is private LAN/VPN with direct HTTPS (no public inbound Internet required). Typical stack for this release line: PHP 8.5 behind Apache/PHP-FPM (e.g. aaPanel), SQLite initially, DocumentRoot `public/`. See `docs/deployment.md`. A fresh AlmaLinux 10 VPS (Caddy, PHP-FPM 8.5, SQLite, SELinux enforcing, separate deploy and runtime users) is in [deployment-almalinux.md](deployment-almalinux.md). Install from the portable release ZIP. Do not clone the Git repository or run Composer on the server.
 
 ## Deploy from release package (aaPanel / Apache / PHP-FPM)
 

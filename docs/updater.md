@@ -20,6 +20,8 @@ php bin/update.php provision
 
 Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stable inode), `journal.json`, **authoritative** `maintenance.json` (0640, group-readable, not group-writable), `.provisioned`, `recovery/`, `staging/`, `extract/`, `tools/recovery-engine.php`, `tools/health-check.php`, `installed-inventory.json`.
 
+`php bin/update.php provision` (and the start of `apply`) copies `resources/update/recovery-engine.php` and `health-check.php` into `tools/` before mutation. Re-run `provision` after updating those sources so a later rollback uses the new engine. `apply` copies them again after a successful install so the privileged tools match the release that just landed.
+
 - PHP-FPM opens `writers.lock` **read-only** for `LOCK_SH` on every request (including GET) before bootstrap.
 - Once provisioned, a missing/inaccessible/symlink `writers.lock` **fails closed** (maintenance).
 - Prefer dedicated **deploy** and **runtime** users. Never run privileged PHP from `storage/`.
@@ -207,7 +209,9 @@ Recovery points store `fs_metadata` (mode incl. setgid, uid/gid, POSIX ACLs via 
 
 Manual rollback, automatic rollback, and standalone `recover` **must** pass `tools/health-check.php` as `update.runtime_user` (scoped sudo / runner) before reporting `rolled_back`. On failure: keep maintenance enabled, journal phase `manual_recovery`, nonzero CLI exit, recovery point retained.
 
-Introduced-file cleanup removes release inventory paths that were not in the pre-update signed inventory and were not restored from `application.zip`, including hidden paths such as `resources/update/.uat-release-marker`. Protected tools (`recovery-engine.php`, `health-check.php`, `secdesk-health-sudoers.almalinux.example`) under `resources/update/` are never unlinked by that cleanup.
+Introduced-file cleanup removes release inventory paths that were not in the trusted pre-update inventory and were not restored from `application.zip`, including hidden paths such as `resources/update/.uat-release-marker`. A `previous_files` entry is trusted only when that path was restored from `application.zip` and the bytes match the recorded SHA-256. Stale entries cannot preserve files that were not actually in the backup. Protected tools (`recovery-engine.php`, `health-check.php`, `secdesk-health-sudoers.almalinux.example`) and host `.user.ini` files are never unlinked by that cleanup.
+
+`var/secdesk-update/installed-inventory.json` is the installed release inventory (outside the application tree). Each recovery point snapshots that file, or records its absence. Rollback, automatic rollback, and crash `recover` publish that snapshot atomically and fail closed if the write or checksum check fails. They do not report `rolled_back` until the inventory matches the restored tree. A snapshot whose hashes do not match the restored tree is reconciled: only matching entries are kept, and a fully stale snapshot is removed (absence) instead of being copied back. Legacy recovery points that have `previous_files` but no `installed_inventory` snapshot use the same reconciliation and are not rewritten from the raw stale map. A `committing` crash window publishes `incoming_files` before it is allowed to become `succeeded`.
 
 `storage/updates/status.json` is synchronized whenever the privileged journal is written from the recovery engine so Admin → Updates shows `rolled_back`, not a stale `succeeded`.
 

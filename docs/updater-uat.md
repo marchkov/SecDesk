@@ -78,6 +78,8 @@ Defaults when env unset: deploy = process user, runtime = deploy (never auto-`no
 | `install/` | Complete SQLite app at `0.1.0-alpha.3`, provisioned privileged workspace |
 | `release/` | Signed synthetic `0.1.0-alpha.4` zip + manifest + signature |
 | `install/storage/updates/inbox/import/0.1.0-alpha.4/` | Offline inbox layout ready for `prepare --offline` |
+| `release-health-fail/` | Signed synthetic `0.1.0-alpha.5` package whose `Application` constructor throws after files are installed |
+| `install/storage/updates/inbox/import/0.1.0-alpha.5/` | Offline inbox for that health-failure package |
 | `keys/secdesk-release.pub` | Matching public key (private key never written) |
 | `README.txt` | Command cheatsheet |
 
@@ -110,18 +112,20 @@ test ! -e resources/update/.uat-release-marker
 test ! -e docs/UPDATE_MARKER.txt
 test -f resources/update/recovery-engine.php
 test -f resources/update/health-check.php
+# Fresh alpha.3 tree has no installed-inventory.json. After rollback it must be gone again.
+test ! -e var/secdesk-update/installed-inventory.json
 ```
+
+Repeat the same signed alpha.4 package (prepare, apply, rollback) a second time. The second recovery point's `previous_files` must not be the alpha.4 manifest, and both markers must be removed again. A single successful rollback is not enough.
 
 ## Automatic rollback (induced post-mutation health failure)
 
-Disposable only. Build/import a signed package that passes extract/install but fails the **post-mutation** runtime health check (for example `app/Application.php` throws from the constructor — see `UpdateBundleFactory::healthFailureFiles` in the test suite).
+Disposable only. `php bin/uat-prepare-disposable-update.php` writes a second signed package, `0.1.0-alpha.5`, under `release-health-fail/` and seeds its inbox. The package replaces `app/Application.php` with a constructor that throws after the files are installed, so extract and install succeed and the post-mutation runtime health check fails. The signing key is the fixture key only. There is no production switch that forces this failure.
+
+Re-run `php bin/update.php provision` on an existing disposable tree after updating `resources/update/recovery-engine.php`, so `var/secdesk-update/tools/recovery-engine.php` is the fixed engine before the next apply.
 
 ```bash
-# From a known-good alpha.3 disposable install (or re-run uat-prepare):
-# Place fail package under storage/updates/inbox/import/<fail-version>/
-# (zip + manifest.json + manifest.json.sig; public key already installed)
-
-php bin/update.php prepare --version=<fail-version> --offline
+php bin/update.php prepare --version=0.1.0-alpha.5 --offline
 php bin/update.php apply --plan=<plan-id>
 ```
 
@@ -130,8 +134,9 @@ Expected:
 - CLI: `Update failed and was rolled back` (nonzero exit)
 - Authoritative journal phase `rolled_back` (not `succeeded`, not silent leave on failed tree)
 - `config.app.version` restored to pre-apply version
-- Introduced markers absent (`docs/UPDATE_MARKER.txt`, `resources/update/.uat-release-marker` if that package had them)
+- Introduced markers absent (`docs/UPDATE_MARKER.txt`, `resources/update/.uat-release-marker`)
 - Protected tools present: `resources/update/recovery-engine.php`, `resources/update/health-check.php`
+- `var/secdesk-update/installed-inventory.json` matches the pre-update inventory, or is absent when that file did not exist before apply
 - Maintenance disabled after successful automatic rollback
 - HTTPS `GET /` → 200 as runtime; SQLite `PRAGMA integrity_check` → `ok`
 
@@ -145,22 +150,18 @@ Do **not** treat a health-failure apply that leaves `manual_recovery` as a pass 
 
 ## Crash recovery (interrupt during mutation)
 
-Disposable only. Goal: prove `recover` finishes a crash window without requiring a full re-install.
-
-1. Start from a provisioned disposable install at alpha.3 with a prepared offline plan for alpha.4 (successful marker package).
-2. Begin apply, then interrupt **after** backup exists and mutation has started (journal phase `applying`, `migrating`, or `health`), for example:
+Disposable only. Goal: prove `recover` finishes a crash window without requiring a full re-install. Do not `sleep` and then kill. `bin/uat-interrupt-apply.php` polls the journal and sends SIGKILL only after phase is `applying`, `migrating`, or `health` and the recovery directory contains `meta.json`, `application.zip`, and `config.php`. The helper is excluded from release ZIPs and refuses to run unless `SECDESK_UAT_INTERRUPT=1`.
 
 ```bash
 php bin/update.php prepare --version=0.1.0-alpha.4 --offline
-# In one shell, start apply; in another, hard-kill when journal shows a mutating phase:
-php bin/update.php apply --plan=upd-0.1.0-alpha.4-<suffix> &
-sleep 2
-kill -9 $!
-# Or: power-off the LXC / stop PHP mid-apply once var/secdesk-update/journal.json lists
-# phase applying|migrating|health and recovery_id is set.
+# Note the plan id from prepare output, then:
+export SECDESK_UAT_INTERRUPT=1
+php bin/uat-interrupt-apply.php --root="$PWD" --plan=upd-0.1.0-alpha.4-<suffix>
 ```
 
-3. Confirm crash window:
+The command exits 0 only when the killed process left that crash window in place. A non-zero exit means apply finished or failed before mutation; do not treat that as a crash-recovery pass.
+
+Confirm the crash window:
 
 ```bash
 php bin/update.php status
@@ -168,7 +169,7 @@ php bin/update.php status
 ls -la var/secdesk-update/recovery/rp-*
 ```
 
-4. Recover:
+Recover:
 
 ```bash
 php bin/update.php recover
@@ -185,6 +186,9 @@ Expected:
 ```bash
 test -f resources/update/recovery-engine.php
 test ! -e resources/update/.uat-release-marker
+test ! -e docs/UPDATE_MARKER.txt
+# Inventory matches the pre-update snapshot (absent on a fresh alpha.3 tree).
+test ! -e var/secdesk-update/installed-inventory.json
 curl -sS -o /dev/null -w '%{http_code}\n' https://your-host/
 ```
 

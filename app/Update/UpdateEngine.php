@@ -108,6 +108,9 @@ final class UpdateEngine
             );
         }
         $workspace->assertWorkspaceHardened();
+        // Install the on-disk recovery engine before any mutation so rollback cannot
+        // keep running a stale privileged copy from an earlier provision.
+        $workspace->refreshBundledTools();
         $this->health->assertReady($config);
 
         $inboxPackage = (string) ($plan['inbox_package'] ?? $plan['package'] ?? '');
@@ -246,8 +249,10 @@ final class UpdateEngine
                 'recovery_id' => $recovery['id'],
                 'schema_version' => $schema,
             ];
-            // Inventory + journal success before clearing maintenance (crash window → recover completes commit).
+            // Inventory + privileged tools + journal success before clearing maintenance
+            // (crash window → recover completes commit and republishes inventory).
             $this->storeInstalledInventory($manifest->files);
+            $workspace->refreshBundledTools();
             $journal->write([
                 'phase' => RecoveryJournal::PHASE_SUCCEEDED,
                 'result' => $result,
@@ -454,13 +459,16 @@ final class UpdateEngine
         $path = $this->paths->privilegedRoot() . '/installed-inventory.json';
         $json = json_encode($files, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         if (!is_string($json)) {
-            return;
+            throw new RuntimeException('Unable to encode installed release inventory.');
         }
-        try {
-            PathGuard::writeFileVerified($path, $json . "\n");
-            chmod($path, 0640);
-        } catch (\Throwable) {
-            // Non-fatal: next upgrade may skip obsolete removal.
+        if (is_link($path)) {
+            throw new RuntimeException('Refusing to replace symlinked installed inventory.');
+        }
+        PathGuard::writeFileVerified($path, $json . "\n");
+        chmod($path, 0640);
+        $written = file_get_contents($path);
+        if (!is_string($written) || !hash_equals(hash('sha256', $json . "\n"), hash('sha256', $written))) {
+            throw new RuntimeException('Installed release inventory checksum mismatch after publish.');
         }
     }
 

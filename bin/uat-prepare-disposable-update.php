@@ -5,8 +5,9 @@
  *
  * Output (default ./var/uat-disposable/):
  *   install/   — SQLite application at 0.1.0-alpha.3
- *   release/   — signed 0.1.0-alpha.4 offline inbox layout
- *   keys/      — public key only (private key never written)
+ *   release/              — signed 0.1.0-alpha.4 success package
+ *   release-health-fail/  — signed 0.1.0-alpha.5 package that fails post-mutation health
+ *   keys/                 — public key only (private key never written)
  *
  * Usage: php bin/uat-prepare-disposable-update.php [output-dir]
  */
@@ -37,6 +38,7 @@ if (!extension_loaded('sodium') || !extension_loaded('zip')) {
 $out = $argv[1] ?? ($root . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'uat-disposable');
 $fromVersion = '0.1.0-alpha.3';
 $toVersion = '0.1.0-alpha.4';
+$failVersion = '0.1.0-alpha.5';
 
 $mk = static function (string $dir): void {
     if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
@@ -44,7 +46,7 @@ $mk = static function (string $dir): void {
     }
 };
 
-foreach ([$out, $out . '/install', $out . '/release', $out . '/keys'] as $dir) {
+foreach ([$out, $out . '/install', $out . '/release', $out . '/release-health-fail', $out . '/keys'] as $dir) {
     $mk($dir);
 }
 
@@ -178,55 +180,99 @@ file_put_contents($install . '/config/keys/secdesk-release.pub', base64_encode($
 file_put_contents($out . '/keys/secdesk-release.pub', base64_encode($public) . "\n");
 file_put_contents($out . '/keys/README.txt', "Public key only. Private key was never written to disk.\n");
 
-$files = [
+$exampleFor = static function (string $version): string {
+    return "<?php\nreturn ['app'=>['version'=>'{$version}'],'update'=>['channel'=>'alpha','privileged_root'=>__DIR__.'/../var/secdesk-update','drain_seconds'=>5]];\n";
+};
+$signPackage = static function (string $version, array $files, string $destDir) use ($mk, $secret, $schema): array {
+    $mk($destDir);
+    $prefix = 'SecDesk-' . $version . '/';
+    $zipPath = $destDir . '/SecDesk-' . $version . '.zip';
+    $zip = new ZipArchive();
+    if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        throw new RuntimeException('Unable to create UAT zip');
+    }
+    $hashes = [];
+    foreach ($files as $relative => $contents) {
+        if (!is_string($relative) || !is_string($contents)) {
+            throw new RuntimeException('UAT package file entry must be a string');
+        }
+        $zip->addFromString($prefix . $relative, $contents);
+        $hashes[$relative] = hash('sha256', $contents);
+    }
+    $zip->close();
+    $packageHash = hash_file('sha256', $zipPath);
+    if (!is_string($packageHash)) {
+        throw new RuntimeException('Unable to hash UAT package');
+    }
+    $manifest = new ReleaseManifest(
+        appId: ReleaseManifest::APP_ID,
+        version: $version,
+        channel: ReleaseChannel::ALPHA,
+        packageSha256: $packageHash,
+        schemaVersion: max(5, $schema),
+        files: $hashes,
+        compatibility: ['min_php' => '8.4.0', 'extensions' => ['sodium', 'zip']],
+        createdAt: gmdate('c'),
+    );
+    $canonical = $manifest->canonicalJson();
+    $signature = sodium_crypto_sign_detached($canonical, $secret);
+    file_put_contents($destDir . '/manifest.json', $canonical);
+    file_put_contents($destDir . '/manifest.json.sig', base64_encode($signature));
+    return ['zip' => $zipPath, 'manifest' => $destDir . '/manifest.json', 'signature' => $destDir . '/manifest.json.sig'];
+};
+$seedInbox = static function (string $version, array $built) use ($mk, $install): string {
+    $inbox = $install . '/storage/updates/inbox/import/' . $version;
+    $mk($inbox);
+    $base = basename((string) $built['zip']);
+    if (!copy((string) $built['zip'], $inbox . '/' . $base)) {
+        throw new RuntimeException('Unable to seed inbox zip for ' . $version);
+    }
+    if (!copy((string) $built['manifest'], $inbox . '/manifest.json')) {
+        throw new RuntimeException('Unable to seed inbox manifest for ' . $version);
+    }
+    if (!copy((string) $built['signature'], $inbox . '/manifest.json.sig')) {
+        throw new RuntimeException('Unable to seed inbox signature for ' . $version);
+    }
+    return $inbox;
+};
+
+$success = $signPackage($toVersion, [
     'CHANGELOG.md' => "# {$toVersion}\n\nuat-synthetic\n",
     'docs/UPDATE_MARKER.txt' => "updated-to-{$toVersion}\n",
     'resources/update/.uat-release-marker' => "uat-{$toVersion}\n",
-    'config/config.example.php' => "<?php\nreturn ['app'=>['version'=>'{$toVersion}'],'update'=>['channel'=>'alpha','privileged_root'=>__DIR__.'/../var/secdesk-update','drain_seconds'=>5]];\n",
-];
-$prefix = 'SecDesk-' . $toVersion . '/';
-$zipPath = $out . '/release/SecDesk-' . $toVersion . '.zip';
-$zip = new ZipArchive();
-if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-    throw new RuntimeException('Unable to create UAT zip');
-}
-$hashes = [];
-foreach ($files as $relative => $contents) {
-    $zip->addFromString($prefix . $relative, $contents);
-    $hashes[$relative] = hash('sha256', $contents);
-}
-$zip->close();
-$packageHash = hash_file('sha256', $zipPath);
-if (!is_string($packageHash)) {
-    throw new RuntimeException('Unable to hash UAT package');
-}
-$manifest = new ReleaseManifest(
-    appId: ReleaseManifest::APP_ID,
-    version: $toVersion,
-    channel: ReleaseChannel::ALPHA,
-    packageSha256: $packageHash,
-    schemaVersion: max(5, $schema),
-    files: $hashes,
-    compatibility: ['min_php' => '8.4.0', 'extensions' => ['sodium', 'zip']],
-    createdAt: gmdate('c'),
-);
-$canonical = $manifest->canonicalJson();
-$signature = sodium_crypto_sign_detached($canonical, $secret);
-file_put_contents($out . '/release/manifest.json', $canonical);
-file_put_contents($out . '/release/manifest.json.sig', base64_encode($signature));
+    'config/config.example.php' => $exampleFor($toVersion),
+], $out . '/release');
+$inbox = $seedInbox($toVersion, $success);
 
-// Seed offline inbox layout expected by OfflinePackageProvider.
-$inbox = $install . '/storage/updates/inbox/import/' . $toVersion;
-$mk($inbox);
-copy($zipPath, $inbox . '/SecDesk-' . $toVersion . '.zip');
-copy($out . '/release/manifest.json', $inbox . '/manifest.json');
-copy($out . '/release/manifest.json.sig', $inbox . '/manifest.json.sig');
+$healthFailApp = <<<'PHP'
+<?php
+declare(strict_types=1);
+
+namespace SecDesk;
+
+final class Application
+{
+    public function __construct(string $root)
+    {
+        unset($root);
+        throw new \RuntimeException('synthetic post-mutation health failure');
+    }
+}
+PHP;
+$failure = $signPackage($failVersion, [
+    'app/Application.php' => $healthFailApp,
+    'CHANGELOG.md' => "# {$failVersion}\n\nsynthetic health failure\n",
+    'docs/UPDATE_MARKER.txt' => "updated-to-{$failVersion}\n",
+    'resources/update/.uat-release-marker' => "uat-{$failVersion}\n",
+    'config/config.example.php' => $exampleFor($failVersion),
+], $out . '/release-health-fail');
+$failInbox = $seedInbox($failVersion, $failure);
 
 $runnerNote = $healthRunner ?? '(none — required when deploy != runtime)';
 $readme = <<<TXT
 SecDesk disposable updater UAT fixture
 Install: {$install}
-From: {$fromVersion}  To: {$toVersion}
+From: {$fromVersion}  Success: {$toVersion}  Health-fail: {$failVersion}
 Deploy user: {$deployUser}
 Runtime user: {$runtimeUser}
 Health runner: {$runnerNote}
@@ -243,18 +289,29 @@ php bin/update.php apply --plan=\$PLAN_ID
 php bin/update.php status
 # Expect docs/UPDATE_MARKER.txt and resources/update/.uat-release-marker
 
-Forced failure + recovery
--------------------------
-# Build/import a health-failure bundle (Application constructor throws), then:
-php bin/update.php prepare --version=<fail-version> --offline
+Forced post-mutation health failure
+------------------------------------
+php bin/update.php prepare --version={$failVersion} --offline
 php bin/update.php apply --plan=\$PLAN_ID
 # Expect: Update failed and was rolled back
-# Confirm Application.php + config app.version restored
+# Markers absent; protected tools kept; installed-inventory.json absent or previous
+# This package is a signed synthetic fixture. It is not a production failure switch.
+
+Deterministic crash recovery
+----------------------------
+export SECDESK_UAT_INTERRUPT=1
+php bin/uat-interrupt-apply.php --root={$install} --plan=\$PLAN_ID
+# The helper waits until journal phase is applying|migrating|health and a recovery
+# point exists, then SIGKILL. It does not sleep for a fixed time and then kill.
 php bin/update.php recover
-# After a successful update, manual rollback requires:
+php bin/update.php status
+
+Manual rollback after a successful update
+-----------------------------------------
 php bin/update.php rollback --confirm
 # Expect markers gone; resources/update/recovery-engine.php + health-check.php kept
-# See docs/updater-uat.md for automatic rollback + crash-recovery procedures
+# installed-inventory.json restored to its pre-update bytes, or removed if it was absent
+# See docs/updater-uat.md
 
 MariaDB
 -------
@@ -269,7 +326,10 @@ file_put_contents($out . '/README.txt', $readme);
 fwrite(STDOUT, json_encode([
     'install' => $install,
     'release_dir' => $out . '/release',
+    'health_fail_dir' => $out . '/release-health-fail',
     'inbox' => $inbox,
+    'health_fail_inbox' => $failInbox,
+    'health_fail_version' => $failVersion,
     'from_version' => $fromVersion,
     'to_version' => $toVersion,
     'readme' => $out . '/README.txt',

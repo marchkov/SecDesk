@@ -422,6 +422,28 @@ function secdesk_recovery_verify_point(string $dir, array $meta): void
             throw new RuntimeException('Recovery checksum mismatch: ' . $file);
         }
     }
+    if (array_key_exists('installed_inventory', $meta)) {
+        $state = $meta['installed_inventory'];
+        if (!is_array($state) || !array_key_exists('present', $state) || !is_bool($state['present'])) {
+            throw new RuntimeException('Recovery installed_inventory metadata is invalid');
+        }
+        $inv = $dir . '/installed-inventory.json';
+        if ($state['present'] === true) {
+            $expectedInv = strtolower((string) ($state['sha256'] ?? ''));
+            if (preg_match('/^[a-f0-9]{64}$/', $expectedInv) !== 1) {
+                throw new RuntimeException('Recovery installed inventory checksum is missing');
+            }
+            if (!is_file($inv) || is_link($inv)) {
+                throw new RuntimeException('Missing recovery artifact: installed-inventory.json');
+            }
+            $invHash = hash_file('sha256', $inv);
+            if (!is_string($invHash) || !hash_equals($expectedInv, $invHash)) {
+                throw new RuntimeException('Recovery checksum mismatch: installed-inventory.json');
+            }
+        } elseif (file_exists($inv) || is_link($inv)) {
+            throw new RuntimeException('Recovery point recorded inventory absence but a snapshot file exists');
+        }
+    }
 }
 
 function secdesk_recovery_extract_zip(string $zipPath, string $targetRoot, ?array $expectedFiles = null): array
@@ -553,6 +575,250 @@ function secdesk_recovery_is_protected_update_tool(string $relative): bool
 }
 
 /**
+ * @param array<string, true> $restoredFromBackup
+ * @return array<string, true>
+ */
+function secdesk_recovery_restored_path_set(array $restoredFromBackup): array
+{
+    $set = [];
+    foreach ($restoredFromBackup as $path => $_flag) {
+        if (!is_string($path) || $path === '') {
+            continue;
+        }
+        $set[secdesk_recovery_normalize_inventory_path($path)] = true;
+    }
+    return $set;
+}
+
+/**
+ * A previous-inventory entry protects a file only when the recovery archive
+ * actually restored that path and the bytes match the recorded hash.
+ * Stale entries (legacy points, or a snapshot of an already-wrong inventory)
+ * do not protect files that were not in the backed-up tree.
+ *
+ * @param array<string, mixed> $previous
+ * @param array<string, true> $restoredFromBackup
+ * @return array<string, string> path => sha256
+ */
+function secdesk_recovery_trusted_previous(string $root, array $previous, array $restoredFromBackup): array
+{
+    $restored = secdesk_recovery_restored_path_set($restoredFromBackup);
+    $trusted = [];
+    foreach ($previous as $key => $value) {
+        if (!is_string($key) || $key === '' || ctype_digit($key) || !is_string($value)) {
+            continue;
+        }
+        $path = secdesk_recovery_normalize_inventory_path($key);
+        $hash = strtolower($value);
+        if ($path === '' || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1 || !isset($restored[$path])) {
+            continue;
+        }
+        $absolute = $root . '/' . $path;
+        if (!is_file($absolute) || is_link($absolute)) {
+            continue;
+        }
+        $actual = hash_file('sha256', $absolute);
+        if (!is_string($actual) || !hash_equals($hash, $actual)) {
+            continue;
+        }
+        $trusted[$path] = $hash;
+    }
+    ksort($trusted);
+    return $trusted;
+}
+
+/**
+ * @param array<string, string> $files
+ */
+function secdesk_recovery_inventory_json(array $files): string
+{
+    $json = json_encode($files, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    if (!is_string($json)) {
+        throw new RuntimeException('Unable to encode installed inventory');
+    }
+    return $json . "\n";
+}
+
+function secdesk_recovery_publish_inventory_bytes(string $dest, string $raw, string $expectedHash): void
+{
+    if (is_link($dest)) {
+        throw new RuntimeException('Refusing to publish installed inventory over a symlink');
+    }
+    $dir = dirname($dest);
+    if (!is_dir($dir) || is_link($dir)) {
+        throw new RuntimeException('Privileged root missing for inventory restore');
+    }
+    $tmp = $dest . '.partial-' . bin2hex(random_bytes(8));
+    $handle = fopen($tmp, 'wb');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to create installed inventory temporary file');
+    }
+    $written = fwrite($handle, $raw);
+    fflush($handle);
+    if (function_exists('fsync')) {
+        fsync($handle);
+    }
+    fclose($handle);
+    if ($written !== strlen($raw)) {
+        @unlink($tmp);
+        throw new RuntimeException('Incomplete installed inventory write');
+    }
+    if (!rename($tmp, $dest)) {
+        @unlink($tmp);
+        throw new RuntimeException('Unable to publish installed inventory');
+    }
+    chmod($dest, 0640);
+    clearstatcache(true, $dest);
+    if (!is_file($dest) || is_link($dest)) {
+        throw new RuntimeException('Installed inventory missing after publish');
+    }
+    $got = hash_file('sha256', $dest);
+    if (!is_string($got) || !hash_equals(strtolower($expectedHash), $got)) {
+        throw new RuntimeException('Installed inventory checksum mismatch after publish');
+    }
+}
+
+function secdesk_recovery_remove_installed_inventory(string $dest): void
+{
+    if (is_link($dest)) {
+        throw new RuntimeException('Refusing to remove a symlinked installed inventory');
+    }
+    if (!file_exists($dest)) {
+        return;
+    }
+    if (!is_file($dest) || !@unlink($dest)) {
+        throw new RuntimeException('Unable to remove installed inventory');
+    }
+    clearstatcache(true, $dest);
+    if (file_exists($dest) || is_link($dest)) {
+        throw new RuntimeException('Installed inventory still present after removal');
+    }
+}
+
+/**
+ * @param array<string, string> $files
+ */
+function secdesk_recovery_publish_inventory_map(string $dest, array $files): void
+{
+    ksort($files);
+    $raw = secdesk_recovery_inventory_json($files);
+    secdesk_recovery_publish_inventory_bytes($dest, $raw, hash('sha256', $raw));
+}
+
+/**
+ * Restore the pre-update installed inventory. Exact bytes when the snapshot
+ * matches the restored tree. Stale snapshot entries are dropped. Absence is
+ * removal of the file, not an empty document. Legacy points without a snapshot
+ * are reconciled the same way and never rewritten from an unverified map.
+ *
+ * @param array<string, mixed> $meta
+ * @param array<string, true> $restoredFromBackup
+ */
+function secdesk_recovery_restore_installed_inventory(
+    string $privileged,
+    string $recoveryPath,
+    array $meta,
+    string $root,
+    array $restoredFromBackup,
+): string {
+    $dest = $privileged . '/installed-inventory.json';
+    if (is_link($dest)) {
+        throw new RuntimeException('Refusing to restore inventory over a symlink');
+    }
+    $state = $meta['installed_inventory'] ?? null;
+    if (is_array($state) && array_key_exists('present', $state)) {
+        if ($state['present'] === true) {
+            $src = $recoveryPath . '/installed-inventory.json';
+            $expected = strtolower((string) ($state['sha256'] ?? ''));
+            if (preg_match('/^[a-f0-9]{64}$/', $expected) !== 1) {
+                throw new RuntimeException('Installed inventory snapshot checksum is missing');
+            }
+            if (!is_file($src) || is_link($src)) {
+                throw new RuntimeException('Installed inventory snapshot missing');
+            }
+            $raw = file_get_contents($src);
+            if (!is_string($raw) || !hash_equals($expected, hash('sha256', $raw))) {
+                throw new RuntimeException('Installed inventory snapshot checksum mismatch');
+            }
+            $parsed = json_decode($raw, true);
+            if (!is_array($parsed)) {
+                throw new RuntimeException('Installed inventory snapshot is corrupt');
+            }
+            $verified = [];
+            $stale = false;
+            foreach ($parsed as $key => $hash) {
+                if (!is_string($key) || $key === '' || ctype_digit($key) || !is_string($hash)) {
+                    $stale = true;
+                    continue;
+                }
+                $path = secdesk_recovery_normalize_inventory_path($key);
+                $hash = strtolower($hash);
+                if (preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
+                    $stale = true;
+                    continue;
+                }
+                $trusted = secdesk_recovery_trusted_previous($root, [$path => $hash], $restoredFromBackup);
+                if (!isset($trusted[$path])) {
+                    $stale = true;
+                    continue;
+                }
+                $verified[$path] = $hash;
+            }
+            if ($stale) {
+                if ($verified === []) {
+                    secdesk_recovery_remove_installed_inventory($dest);
+                    return 'reconciled_absent';
+                }
+                secdesk_recovery_publish_inventory_map($dest, $verified);
+                return 'reconciled';
+            }
+            secdesk_recovery_publish_inventory_bytes($dest, $raw, $expected);
+            return 'exact';
+        }
+        if ($state['present'] === false) {
+            secdesk_recovery_remove_installed_inventory($dest);
+            return 'absent';
+        }
+        throw new RuntimeException('installed_inventory.present is invalid');
+    }
+
+    $previous = is_array($meta['previous_files'] ?? null) ? $meta['previous_files'] : [];
+    $trusted = secdesk_recovery_trusted_previous($root, $previous, $restoredFromBackup);
+    if ($trusted === []) {
+        secdesk_recovery_remove_installed_inventory($dest);
+        return 'reconciled_absent';
+    }
+    secdesk_recovery_publish_inventory_map($dest, $trusted);
+    return 'reconciled';
+}
+
+/**
+ * Finish a committing crash window only when the new release inventory is durable.
+ *
+ * @param array<string, mixed> $journal
+ */
+function secdesk_recovery_publish_commit_inventory(string $privileged, array $journal): void
+{
+    $incoming = $journal['incoming_files'] ?? null;
+    if (!is_array($incoming) || $incoming === []) {
+        throw new RuntimeException('Committing crash window is missing incoming inventory');
+    }
+    $files = [];
+    foreach ($incoming as $key => $hash) {
+        if (!is_string($key) || $key === '' || ctype_digit($key) || !is_string($hash)) {
+            throw new RuntimeException('Committing inventory entry is invalid');
+        }
+        $path = secdesk_recovery_normalize_inventory_path($key);
+        $hash = strtolower($hash);
+        if ($path === '' || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
+            throw new RuntimeException('Committing inventory entry is invalid');
+        }
+        $files[$path] = $hash;
+    }
+    secdesk_recovery_publish_inventory_map($privileged . '/installed-inventory.json', $files);
+}
+
+/**
  * Remove release-introduced files that were not present in the pre-update signed inventory
  * and were not restored from application.zip. Dotfiles (e.g. resources/update/.uat-release-marker)
  * are included. Protected recovery tools under resources/update/ are never removed.
@@ -588,6 +854,9 @@ function secdesk_recovery_remove_introduced(
             continue;
         }
         if (secdesk_recovery_is_protected_update_tool($relative)) {
+            continue;
+        }
+        if (strcasecmp(basename($relative), '.user.ini') === 0) {
             continue;
         }
         $absolute = $root . '/' . $relative;
@@ -769,12 +1038,27 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
             return ['status' => 'cleared_pre_mutation', 'phase' => $phase];
         }
         if ($phase === 'committing') {
-            // Success-before-inventory/maintenance: finish commit bookkeeping.
-            secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
-                'phase' => 'succeeded',
-                'note' => 'Completed committing crash window',
-            ]));
-            secdesk_recovery_set_maintenance($privileged, false, '', '');
+            // Success is not reported until the new release inventory is durable.
+            try {
+                secdesk_recovery_publish_commit_inventory($privileged, $journal);
+                secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
+                    'phase' => 'succeeded',
+                    'note' => 'Completed committing crash window',
+                ]));
+                secdesk_recovery_set_maintenance($privileged, false, '', '');
+            } catch (Throwable $e) {
+                secdesk_recovery_set_maintenance(
+                    $privileged,
+                    true,
+                    'Commit window could not publish installed inventory.',
+                    'manual_recovery'
+                );
+                secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
+                    'phase' => 'manual_recovery',
+                    'error' => $e->getMessage(),
+                ]));
+                throw $e;
+            }
             return ['status' => 'completed_commit_window'];
         }
         $command = 'rollback';
@@ -840,10 +1124,10 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
             throw new RuntimeException('config restore failed');
         }
         $restoredStorage = secdesk_recovery_extract_zip($recoveryPath . '/storage.zip', $root);
-        // Skip paths restored from the pre-update backup — first-inventory rollbacks
-        // would otherwise unlink base install files (e.g. app/Application.php) that
-        // appear in incoming but not in an empty previous signed inventory.
-        secdesk_recovery_remove_introduced($root, $incoming, $previous, $restoredApp);
+        // Trust previous_files only where the backup restored matching bytes.
+        // Zip-restored paths stay even when a stale inventory omitted them.
+        $trustedPrevious = secdesk_recovery_trusted_previous($root, $previous, $restoredApp);
+        secdesk_recovery_remove_introduced($root, $incoming, $trustedPrevious, $restoredApp);
 
         /** @var mixed $cfg */
         $cfg = require $root . '/config/config.php';
@@ -863,6 +1147,14 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
         $allRestored['config/config.php'] = true;
         secdesk_recovery_apply_fs_metadata($root, $meta, $cfg, $allRestored);
 
+        $inventoryState = secdesk_recovery_restore_installed_inventory(
+            $privileged,
+            $recoveryPath,
+            $meta,
+            $root,
+            $restoredApp
+        );
+
         $version = (string) ($cfg['app']['version'] ?? ($meta['installed_version'] ?? ''));
         $schema = (int) ($meta['schema_version'] ?? 0);
         secdesk_recovery_run_health_check($root, $privileged, $cfg, $version, $schema);
@@ -873,6 +1165,7 @@ function secdesk_recovery_run(string $root, string $privileged, string $command,
             'recovery_id' => $meta['id'] ?? $recoveryId,
             'engine' => 'recovery-engine.php',
             'health' => 'passed',
+            'inventory' => $inventoryState,
         ];
         secdesk_recovery_write_journal($root, $privileged, array_merge($journal, [
             'phase' => 'rolled_back',

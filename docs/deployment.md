@@ -4,6 +4,8 @@ SecDesk is a **private corporate** application. Primary deployment is internal L
 
 Minimum PHP version is **8.4**. Target stack for this environment: **PHP 8.5** with Apache / PHP-FPM (including aaPanel), SQLite initially, HTTPS, DocumentRoot `public/`. Application URL example (internal): `https://secdesk.example.internal/`.
 
+Clean install on AlmaLinux 10 with Caddy, PHP-FPM 8.5, SQLite, SELinux enforcing, and separate deploy/runtime identities: [deployment-almalinux.md](deployment-almalinux.md). That procedure uses the portable release ZIP only (no Git checkout, no Composer on the server).
+
 ## Primary scenario: direct HTTPS (LAN / VPN)
 
 Point DocumentRoot at `public/`. Terminate TLS on Apache or the PHP-FPM fronting web server. Internal CA certificates are supported for origin HTTPS.

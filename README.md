@@ -6,7 +6,7 @@ Read [CONTEXT.md](CONTEXT.md), [AGENTS.md](AGENTS.md), [ROADMAP.md](ROADMAP.md),
 
 ## Current state
 
-Phase 0 accepted. **0.1.0-alpha.1 Foundation** is implemented on `feature/installer-auth-foundation` (installer, local auth/RBAC, paired migrations, cs/en, themes). Nessus import and Wazuh are not implemented yet. Milestone 0.1.0 is not accepted until technical review and owner testing.
+Phase 0 accepted. **0.1.0-alpha.2** is released. **0.1.0-alpha.3** (release updater) is on `feature/release-updater` in PR #4 and is not merged. Nessus import is the next milestone after owner UAT of alpha.3. See [STATUS.md](STATUS.md).
 
 ## Quick start (developers)
 

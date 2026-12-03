@@ -113,6 +113,7 @@ final class BackupService
                 ],
             );
 
+            $inventory = $this->snapshotInstalledInventory($partialDir, $previousInventory);
             $meta = [
                 'id' => $id,
                 'created_at' => gmdate('c'),
@@ -122,7 +123,8 @@ final class BackupService
                 'config_sha256' => hash_file('sha256', $configDst),
                 'storage_sha256' => hash_file('sha256', $storageZip),
                 'database_file' => $driver === 'sqlite' ? 'database.sqlite' : 'database.sql',
-                'previous_files' => $previousInventory ?? [],
+                'previous_files' => $inventory['files'],
+                'installed_inventory' => $inventory['state'],
                 'file_modes' => $this->captureModes([
                     $this->projectRoot . '/config/config.php',
                     $this->sqlitePath($config),
@@ -239,6 +241,114 @@ final class BackupService
             if (!is_string($hash) || !hash_equals($expected, $hash)) {
                 throw new RuntimeException('Recovery point failed verification: ' . $file);
             }
+        }
+        $this->verifyInstalledInventorySnapshot($dir, $meta);
+    }
+
+    /**
+     * Copy the privileged installed inventory, or record its absence.
+     * The supplied map must match the file. A mismatch fails closed.
+     *
+     * @param array<string, string>|null $supplied
+     * @return array{files:array<string, string>, state:array{present:bool, sha256?:string}}
+     */
+    private function snapshotInstalledInventory(string $partialDir, ?array $supplied): array
+    {
+        $source = $this->privilegedRoot . DIRECTORY_SEPARATOR . 'installed-inventory.json';
+        if (is_link($source)) {
+            throw new RuntimeException('Refusing to snapshot a symlinked installed inventory.');
+        }
+        $files = [];
+        $state = ['present' => false];
+        if (is_file($source)) {
+            $raw = file_get_contents($source);
+            if (!is_string($raw) || $raw === '') {
+                throw new RuntimeException('Unable to read installed inventory for the recovery snapshot.');
+            }
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) {
+                throw new RuntimeException('installed-inventory.json is corrupt; refusing to snapshot.');
+            }
+            $files = $this->normalizeInventoryMap($decoded);
+            $hash = hash('sha256', $raw);
+            $dest = $partialDir . DIRECTORY_SEPARATOR . 'installed-inventory.json';
+            PathGuard::writeFileVerified($dest, $raw);
+            $this->privatizePath($dest);
+            $this->assertCompleteFile($dest);
+            $state = ['present' => true, 'sha256' => $hash];
+        } elseif (file_exists($source)) {
+            throw new RuntimeException('Installed inventory path is not a regular file.');
+        }
+
+        if ($supplied !== null) {
+            $normalized = $this->normalizeInventoryMap($supplied);
+            if ($normalized != $files) {
+                throw new RuntimeException(
+                    'Refusing recovery point: supplied previous inventory does not match installed-inventory.json.'
+                );
+            }
+        }
+
+        return ['files' => $files, 'state' => $state];
+    }
+
+    /**
+     * @param array<mixed> $files
+     * @return array<string, string>
+     */
+    private function normalizeInventoryMap(array $files): array
+    {
+        $out = [];
+        foreach ($files as $relative => $hash) {
+            if (!is_string($relative) || !is_string($hash) || ctype_digit($relative)) {
+                continue;
+            }
+            $relative = str_replace('\\', '/', $relative);
+            $hash = strtolower($hash);
+            if (
+                $relative === ''
+                || str_contains($relative, '..')
+                || str_starts_with($relative, '/')
+                || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1
+            ) {
+                continue;
+            }
+            $out[$relative] = $hash;
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $meta
+     */
+    private function verifyInstalledInventorySnapshot(string $dir, array $meta): void
+    {
+        if (!array_key_exists('installed_inventory', $meta)) {
+            return;
+        }
+        $state = $meta['installed_inventory'];
+        if (!is_array($state) || !array_key_exists('present', $state) || !is_bool($state['present'])) {
+            throw new RuntimeException('Recovery installed_inventory metadata is invalid.');
+        }
+        $path = $dir . DIRECTORY_SEPARATOR . 'installed-inventory.json';
+        if ($state['present'] === true) {
+            $expected = $state['sha256'] ?? null;
+            if (!is_string($expected) || preg_match('/^[a-f0-9]{64}$/', $expected) !== 1) {
+                throw new RuntimeException('Recovery installed inventory checksum is missing.');
+            }
+            if (!is_file($path) || is_link($path)) {
+                throw new RuntimeException('Recovery artifact missing: installed-inventory.json');
+            }
+            $hash = hash_file('sha256', $path);
+            if (!is_string($hash) || !hash_equals($expected, $hash)) {
+                throw new RuntimeException('Recovery point failed verification: installed-inventory.json');
+            }
+            return;
+        }
+        if (file_exists($path) || is_link($path)) {
+            throw new RuntimeException('Recovery point recorded inventory absence but a snapshot file exists.');
         }
     }
 
