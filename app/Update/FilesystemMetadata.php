@@ -440,9 +440,6 @@ final class FilesystemMetadata
     /**
      * @param array<string, mixed> $config
      */
-    /**
-     * @param array<string, mixed> $config
-     */
     private function directoryNeedsRepair(string $absolutePath, string $relative, array $config): bool
     {
         if (!is_dir($absolutePath) || is_link($absolutePath)) {
