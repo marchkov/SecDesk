@@ -196,7 +196,10 @@ final class FilesystemMetadataTest extends TestCase
         $harness = $this->harness;
         $this->assertNotNull($harness);
         $root = $harness->root();
-        mkdir($root . '/public', 0755, true);
+        // FoundationHarness already creates public/; recreate only if absent.
+        if (!is_dir($root . '/public')) {
+            mkdir($root . '/public', 0755, true);
+        }
         $index = $root . '/public/index.php';
         file_put_contents($index, "<?php\n");
         chmod($index, 0640);
@@ -238,7 +241,10 @@ final class FilesystemMetadataTest extends TestCase
         $harness = $this->harness;
         $this->assertNotNull($harness);
         $root = $harness->root();
-        mkdir($root . '/public', 0755, true);
+        // FoundationHarness already creates public/; recreate only if absent.
+        if (!is_dir($root . '/public')) {
+            mkdir($root . '/public', 0755, true);
+        }
         file_put_contents($root . '/public/index.php', "<?php\n");
         $meta = new FilesystemMetadata();
         $this->expectException(\RuntimeException::class);
