@@ -82,9 +82,9 @@ Cause: apply created new directories with `mkdir`, which keeps the process umask
 
 Navigation is grouped: primary vulnerability sections, an Administration menu, and a user menu, at 95% width with a collapsed menu.
 
-Local check after the fix, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `UpgradeRoutesTest` and the SQLite Nessus UI case passed. The MariaDB upgrade case was skipped because MariaDB is not configured here. The POSIX umask directory test was skipped because this host is Windows. A disposable server confirmed the five routes return HTTP 200 for an administrator, the Czech dark navigation, the light English navigation, and the collapsed menu at 390px without horizontal overflow. Not merged and not published.
+Local check after the fix, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `UpgradeRoutesTest` and the SQLite Nessus UI case passed. The MariaDB upgrade case was skipped because MariaDB is not configured here. The POSIX umask directory test was skipped because this host is Windows. A disposable server confirmed the five routes return HTTP 200 for an administrator, the Czech dark navigation, the light English navigation, and the collapsed menu at 390px without horizontal overflow.
 
-Linux CI on `52abf2f` failed Quality: `testRestrictiveUmaskDirectoryBecomesRuntimeTraversable` used the already-copied `app/Views/networks` path, so `mkdir` under umask never created a `0700` directory. The test now uses a fresh probe path.
+Linux CI on `52abf2f` failed Quality because that umask test used the already-copied `app/Views/networks` path, so `mkdir` never created a `0700` directory. The test now uses a fresh probe path. Linux CI on `6365454` then passed for PHP 8.4 and PHP 8.5, SQLite and MariaDB, and the portable ZIP build: https://github.com/marchkov/SecDesk/actions/runs/47111991937. Not merged and not published.
 
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.
