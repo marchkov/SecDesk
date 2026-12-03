@@ -148,6 +148,12 @@ Produces: `SecDesk-<version>.zip`, `.sha256`, `manifest.json`, `manifest.json.si
 
 Manual install packages remain compatible (`bin/build-release-package.php`). Signed update bundles add manifest + signature.
 
+### Pre-release v0.1.0-alpha.3 signature
+
+The GitHub pre-release manifest signature is produced inside `.github/workflows/release-package.yml`. That job generates an Ed25519 key, signs the bundle, verifies it, deletes the private key, and uploads only `ci-release.pub` with the ZIP, checksum, manifest, and signature. The private key is not a workflow artifact, a release asset, or a repository file.
+
+That public key is a build-specific verification key. It is not the long-term update key and must not be copied to `config/keys/secdesk-release.pub`. `update.online_enabled` stays false until the owner generates a key offline, stores the private key outside the repository, and installs the matching public key on each host. The ZIP SHA-256 is the integrity check for a manual install. A signature from this ephemeral key does not authorize online updates.
+
 ### Key rotation
 
 1. Generate a new keypair.

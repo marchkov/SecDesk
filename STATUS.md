@@ -56,7 +56,7 @@ By project owner decision, these additional manual Proxmox scenarios are not par
 MariaDB apply/rollback remains disabled until a disposable MariaDB verification. Online updates remain disabled by default.
 
 ### Verified in CI
-Final HEAD CI (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable release package) is recorded in the release commit before merge.
+Linux CI on the release commit (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable release package) is required before merge. Run URLs and the published ZIP SHA-256 are in the GitHub pre-release `v0.1.0-alpha.3` notes. The attached manifest signature uses the release-package job's ephemeral Ed25519 key; `ci-release.pub` verifies that build only. It is not installed as the host update key. Online updates stay disabled.
 
 ## Next
 Publish pre-release `v0.1.0-alpha.3` from merged `main`. Do not deploy it automatically. The following stage is `feature/nessus-import`, target `v0.2.0-alpha.1`: an implementation plan only, until the project owner reviews it. Do not commit real vulnerability reports or institutional infrastructure data.

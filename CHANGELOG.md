@@ -37,6 +37,7 @@
 - Online updates stay disabled by default.
 - Not manually passed, by owner decision: two consecutive Apply → Rollback cycles, automatic rollback after post-mutation health failure, and crash recovery after interrupted mutation. Those paths have automated regression coverage only.
 - MariaDB updater apply/rollback stays gated.
+- The pre-release manifest signature is from the release-package job's ephemeral Ed25519 key. The private key is discarded. `ci-release.pub` verifies that build only and is not the host update key. Online updates stay disabled.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

@@ -181,6 +181,9 @@ jobs:
         env:
           VERSION: ${{ steps.build.outputs.version }}
 
+      - name: Discard ephemeral private key
+        run: rm -f dist/ci-release.sk
+
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -190,4 +193,5 @@ jobs:
             ${{ steps.build.outputs.sha }}
             dist/manifest.json
             dist/manifest.json.sig
+            dist/ci-release.pub
           if-no-files-found: error
