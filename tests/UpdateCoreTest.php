@@ -581,9 +581,55 @@ final class UpdateCoreTest extends TestCase
         $this->assertSame('succeeded', $journal['phase']);
         $this->assertSame($result['recovery_id'], $journal['recovery_id']);
         $this->assertFileExists($this->harness->root() . '/docs/UPDATE_MARKER.txt');
+        $this->assertFileExists($this->harness->root() . '/resources/update/.uat-release-marker');
         /** @var array<string,mixed> $config */
         $config = require $this->harness->root() . '/config/config.php';
         $this->assertSame('0.1.0-alpha.3', $config['app']['version']);
+    }
+
+    #[Group('sqlite')]
+    public function testManualRollbackRemovesHiddenReleaseMarkerAndKeepsUpdateTools(): void
+    {
+        $ctx = $this->installWithBundle(
+            '0.1.0-alpha.3',
+            UpdateBundleFactory::successfulMarkerFiles('0.1.0-alpha.3')
+        );
+        $root = $this->harness->root();
+        $engineBefore = $root . '/resources/update/recovery-engine.php';
+        $healthBefore = $root . '/resources/update/health-check.php';
+        $this->assertFileExists($engineBefore);
+        $this->assertFileExists($healthBefore);
+        $engineHash = hash_file('sha256', $engineBefore);
+        $this->assertIsString($engineHash);
+
+        $factory = new UpdateServiceFactory($root, $ctx['config'], $ctx['pdo']);
+        $this->provisionForTests($factory);
+        $plan = $factory->planner()->prepareFromBundle(
+            $ctx['config'],
+            $ctx['bundle']['zip'],
+            $ctx['bundle']['manifest'],
+            $ctx['bundle']['signature'],
+            'offline'
+        );
+        $factory->engine()->apply($ctx['config'], $plan);
+        $this->assertFileExists($root . '/resources/update/.uat-release-marker');
+        $this->assertFileExists($root . '/docs/UPDATE_MARKER.txt');
+
+        $result = $factory->rollback()->rollback(
+            $ctx['config'],
+            warnSubsequentChanges: true,
+            confirmDestructive: true
+        );
+        $this->assertSame('rolled_back', $result['status'] ?? null);
+        $this->assertFileDoesNotExist($root . '/resources/update/.uat-release-marker');
+        $this->assertFileDoesNotExist($root . '/docs/UPDATE_MARKER.txt');
+        $this->assertFileExists($engineBefore);
+        $this->assertFileExists($healthBefore);
+        $this->assertSame($engineHash, hash_file('sha256', $engineBefore));
+        $sudoers = $root . '/resources/update/secdesk-health-sudoers.almalinux.example';
+        if (is_file($sudoers)) {
+            $this->assertFileExists($sudoers);
+        }
     }
 
     #[Group('sqlite')]

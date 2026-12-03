@@ -207,6 +207,8 @@ Recovery points store `fs_metadata` (mode incl. setgid, uid/gid, POSIX ACLs via 
 
 Manual rollback, automatic rollback, and standalone `recover` **must** pass `tools/health-check.php` as `update.runtime_user` (scoped sudo / runner) before reporting `rolled_back`. On failure: keep maintenance enabled, journal phase `manual_recovery`, nonzero CLI exit, recovery point retained.
 
+Introduced-file cleanup removes release inventory paths that were not in the pre-update signed inventory and were not restored from `application.zip`, including hidden paths such as `resources/update/.uat-release-marker`. Protected tools (`recovery-engine.php`, `health-check.php`, `secdesk-health-sudoers.almalinux.example`) under `resources/update/` are never unlinked by that cleanup.
+
 `storage/updates/status.json` is synchronized whenever the privileged journal is written from the recovery engine so Admin → Updates shows `rolled_back`, not a stale `succeeded`.
 
 ## First upgrade to alpha.3

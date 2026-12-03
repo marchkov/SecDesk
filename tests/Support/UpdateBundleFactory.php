@@ -127,6 +127,8 @@ final class UpdateBundleFactory
             'config/config.example.php' => "<?php\nreturn ['app'=>['version'=>'" . $version . "'],'update'=>['channel'=>'alpha','privileged_root'=>__DIR__.'/../var/secdesk-update','drain_seconds'=>1]];\n",
             'CHANGELOG.md' => "# {$version}\nmarker-ok\n",
             'docs/UPDATE_MARKER.txt' => "updated-to-{$version}\n",
+            // Hidden file under resources/update/ (AlmaLinux UAT); must be removed on rollback.
+            'resources/update/.uat-release-marker' => "uat-{$version}\n",
         ];
     }
 

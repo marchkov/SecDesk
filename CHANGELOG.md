@@ -25,6 +25,7 @@
 - Health checks: `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux scoped sudoers + absolute `health_check_php`; reject setuid runners; validate helper ownership/ancestors; never substitute deploy identity.
 - Recovery backups: exclude ephemeral storage (PHP sessions/tmp/cache/updates/install); fail closed on unreadable persistent files; recovery dirs/files `0700`/`0600` deploy-private; incomplete points quarantined as `rp-*.failed`.
 - Rollback restores captured filesystem metadata/ACLs, requires runtime health check before success, and syncs the Admin status mirror (`rolled_back`).
+- Rollback removes introduced release files including hidden markers under `resources/update/`; protected recovery tools are retained.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

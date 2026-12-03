@@ -230,6 +230,11 @@ final class UpdateIdentityLinuxTest extends TestCase
             'test -f ' . escapeshellarg($harness->root() . '/docs/UPDATE_MARKER.txt')
         );
         $this->assertSame(0, $marker['code'], 'UPDATE_MARKER missing after apply: ' . $apply['output']);
+        $hiddenMarker = $this->runAs(
+            $deploy,
+            'test -f ' . escapeshellarg($harness->root() . '/resources/update/.uat-release-marker')
+        );
+        $this->assertSame(0, $hiddenMarker['code'], 'hidden .uat-release-marker missing after apply');
 
         $recoveryRoot = $priv . '/recovery';
         $recoveryMode = $this->runAs($deploy, 'stat -c %a ' . escapeshellarg($recoveryRoot));
@@ -323,6 +328,18 @@ final class UpdateIdentityLinuxTest extends TestCase
 
         $httpAfter = $this->runAs($runtime, $this->httpProbeCommand($harness->root()));
         $this->assertSame(0, $httpAfter['code'], 'front-controller under runtime after rollback: ' . $httpAfter['output']);
+
+        $hiddenGone = $this->runAs(
+            $deploy,
+            'test ! -e ' . escapeshellarg($harness->root() . '/resources/update/.uat-release-marker')
+        );
+        $this->assertSame(0, $hiddenGone['code'], 'hidden release marker must be removed on rollback');
+        $toolsKept = $this->runAs(
+            $deploy,
+            'test -f ' . escapeshellarg($harness->root() . '/resources/update/recovery-engine.php')
+            . ' && test -f ' . escapeshellarg($harness->root() . '/resources/update/health-check.php')
+        );
+        $this->assertSame(0, $toolsKept['code'], 'protected update tools must survive rollback');
 
         if ($indexAclBefore !== '' && str_contains($indexAclBefore, 'user:')) {
             $aclAfter = $this->runAs($deploy, 'getfacl -p ' . escapeshellarg($harness->root() . '/public/index.php') . ' 2>/dev/null || true');

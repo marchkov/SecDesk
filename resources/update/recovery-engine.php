@@ -492,6 +492,73 @@ function secdesk_recovery_extract_zip(string $zipPath, string $targetRoot, ?arra
 }
 
 /**
+ * Privileged recovery tools under resources/update/ must never be unlinked by introduced cleanup
+ * (they are restored from application.zip when present in the pre-update tree).
+ *
+ * @return list<string>
+ */
+function secdesk_recovery_protected_update_tool_basenames(): array
+{
+    return [
+        'recovery-engine.php',
+        'health-check.php',
+        'secdesk-health-sudoers.almalinux.example',
+    ];
+}
+
+function secdesk_recovery_normalize_inventory_path(string $relative): string
+{
+    $posix = str_replace('\\', '/', $relative);
+    $posix = ltrim($posix, '/');
+    while (str_starts_with($posix, './')) {
+        $posix = substr($posix, 2);
+    }
+    return $posix;
+}
+
+/**
+ * Accept path=>hash maps or list-of-paths inventories from journal/meta JSON.
+ *
+ * @return array<string, true>
+ */
+function secdesk_recovery_inventory_path_set(array $inventory): array
+{
+    $out = [];
+    foreach ($inventory as $key => $value) {
+        if (is_string($key) && $key !== '' && !ctype_digit((string) $key)) {
+            $path = secdesk_recovery_normalize_inventory_path($key);
+            if ($path !== '') {
+                $out[$path] = true;
+            }
+            continue;
+        }
+        if (is_string($value) && $value !== '' && str_contains($value, '/')) {
+            $path = secdesk_recovery_normalize_inventory_path($value);
+            if ($path !== '') {
+                $out[$path] = true;
+            }
+        }
+    }
+    return $out;
+}
+
+function secdesk_recovery_is_protected_update_tool(string $relative): bool
+{
+    $posix = secdesk_recovery_normalize_inventory_path($relative);
+    if (!str_starts_with($posix, 'resources/update/')) {
+        return false;
+    }
+    $base = basename($posix);
+    return in_array($base, secdesk_recovery_protected_update_tool_basenames(), true);
+}
+
+/**
+ * Remove release-introduced files that were not present in the pre-update signed inventory
+ * and were not restored from application.zip. Dotfiles (e.g. resources/update/.uat-release-marker)
+ * are included. Protected recovery tools under resources/update/ are never removed.
+ *
+ * @param array<string, mixed> $incoming
+ * @param array<string, mixed> $previous
  * @param array<string, true> $restoredFromBackup paths restored from application.zip
  */
 function secdesk_recovery_remove_introduced(
@@ -500,19 +567,41 @@ function secdesk_recovery_remove_introduced(
     array $previous,
     array $restoredFromBackup = [],
 ): void {
-    foreach ($incoming as $relative => $_hash) {
-        if (!is_string($relative) || $relative === '' || isset($previous[$relative])) {
+    $incomingSet = secdesk_recovery_inventory_path_set($incoming);
+    $previousSet = secdesk_recovery_inventory_path_set($previous);
+    $restoredSet = [];
+    foreach (array_keys($restoredFromBackup) as $path) {
+        if (is_string($path) && $path !== '') {
+            $restoredSet[secdesk_recovery_normalize_inventory_path($path)] = true;
+        }
+    }
+
+    foreach ($incomingSet as $relative => $_true) {
+        if (isset($previousSet[$relative]) || isset($restoredSet[$relative])) {
             continue;
         }
-        if (isset($restoredFromBackup[$relative])) {
+        if (
+            str_contains($relative, '..')
+            || str_starts_with($relative, '/')
+            || str_starts_with($relative, 'storage/')
+        ) {
             continue;
         }
-        if (str_contains($relative, '..') || str_starts_with($relative, '/') || str_starts_with($relative, 'storage/')) {
+        if (secdesk_recovery_is_protected_update_tool($relative)) {
             continue;
         }
         $absolute = $root . '/' . $relative;
-        if (is_file($absolute) && !is_link($absolute)) {
-            @unlink($absolute);
+        if (is_link($absolute)) {
+            throw new RuntimeException('Refusing to remove introduced symlink: ' . $relative);
+        }
+        if (!is_file($absolute)) {
+            continue;
+        }
+        if (!@unlink($absolute)) {
+            throw new RuntimeException('Unable to remove introduced update file: ' . $relative);
+        }
+        if (is_file($absolute)) {
+            throw new RuntimeException('Introduced update file still present after unlink: ' . $relative);
         }
     }
 }

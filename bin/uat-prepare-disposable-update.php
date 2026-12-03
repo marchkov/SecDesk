@@ -253,6 +253,8 @@ php bin/update.php apply --plan=\$PLAN_ID
 php bin/update.php recover
 # After a successful update, manual rollback requires:
 php bin/update.php rollback --confirm
+# Expect markers gone; resources/update/recovery-engine.php + health-check.php kept
+# See docs/updater-uat.md for automatic rollback + crash-recovery procedures
 
 MariaDB
 -------
