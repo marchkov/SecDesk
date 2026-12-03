@@ -4,6 +4,8 @@ SecDesk is a **private corporate** application. Primary deployment is internal L
 
 Minimum PHP version is **8.4**. Target stack for this environment: **PHP 8.5** with Apache / PHP-FPM (including aaPanel), SQLite initially, HTTPS, DocumentRoot `public/`. Application URL example (internal): `https://secdesk.example.internal/`.
 
+Clean install on AlmaLinux 10 with Caddy, PHP-FPM 8.5, SQLite, SELinux enforcing, and separate deploy/runtime identities: [deployment-almalinux.md](deployment-almalinux.md). That procedure uses the portable release ZIP only (no Git checkout, no Composer on the server).
+
 ## Primary scenario: direct HTTPS (LAN / VPN)
 
 Point DocumentRoot at `public/`. Terminate TLS on Apache or the PHP-FPM fronting web server. Internal CA certificates are supported for origin HTTPS.
@@ -205,12 +207,19 @@ For remote MariaDB, configure TLS verification including organization CA when re
 
 Certificate verification for remote databases fails closed. See `SECURITY.md`.
 
-## Future updates (online and offline)
+## Updates (online and offline)
 
-The planned updater (0.1.0-alpha.3+) must support:
+See `docs/updater.md`. Summary:
 
-1. Online: private GitHub Releases (optional connectivity).
-2. Offline: signed/verified release packages transferred by operators without Internet.
+1. Online (optional): private GitHub Releases via read-only token env/file.
+2. Offline: import signed bundles (ZIP + `manifest.json` + `.sig`) with no Internet.
+3. Admin → Updates prepares into the web inbox; `php bin/update.php apply --plan=...` installs as the **deploy** user (not PHP-FPM, prefer non-root).
+4. Provision `config/keys/secdesk-release.pub` independently of packages.
+5. Own `var/secdesk-update` (`update.privileged_root`) as the deploy user (`0750`); PHP-FPM must not write it. On AlmaLinux set that value to the absolute path `/opt/secdesk/var/secdesk-update` with no `..` segment. Set `update.runtime_user` to the PHP-FPM pool user. Ancestors must not be writable by that user (aaPanel `/www/wwwroot` owned by `www` is unsafe for the updater — place the app under a deploy/root-owned path such as `/opt/secdesk`; do not bulk-chmod shared panel directories).
+6. Install narrowly scoped health-check sudoers (`resources/update/secdesk-health-sudoers.almalinux.example`) and set `update.health_check_allow_sudo` + absolute `update.health_check_php`. The example allows the exact readiness command and the version-plus-schema verification command. Do not grant deploy unrestricted sudo, do not use a trailing argument wildcard, and do not install generic setuid helpers.
+7. Keep PHP session files under `storage/sessions` (or another ephemeral path). Deploy does not need to read them; the updater excludes them from recovery archives. Ensure persistent uploads remain group-readable by deploy (`0660` deploy:runtime).
+8. Confirm `var/secdesk-update/recovery` is `0700` deploy-owned after provision/apply (runtime must not read dumps).
+9. After apply, reload PHP-FPM / reset OPcache so workers load new code.
 
 Update channels must not upload vulnerability, inventory or infrastructure data. Normal day-to-day operation must not require outbound Internet.
 

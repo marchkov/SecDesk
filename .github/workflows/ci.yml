@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mbstring, openssl, pdo, pdo_sqlite, pdo_mysql, curl, sqlite3
+          extensions: mbstring, openssl, pdo, pdo_sqlite, pdo_mysql, curl, sqlite3, sodium, zip
           coverage: none
           tools: composer:v2
 
@@ -56,6 +57,37 @@ jobs:
 
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Provision dual updater identities
+        run: |
+          sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-deploy || true
+          sudo useradd --system --create-home --shell /usr/sbin/nologin secdesk-www || true
+          # Deploy must be able to chgrp privileged state to the runtime group after atomic writes.
+          sudo usermod -aG secdesk-www secdesk-deploy || true
+          # Runner (in-process UpdateCoreTest deploy) must chgrp to nobody's group for 0640 config.
+          NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"
+          sudo usermod -aG "${NOBODY_GROUP}" runner || true
+          sudo usermod -aG secdesk-www runner || true
+          echo 'runner ALL=(secdesk-deploy,secdesk-www,nobody,root) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/secdesk-updater-ci
+          sudo chmod 440 /etc/sudoers.d/secdesk-updater-ci
+          # Narrow health-check runner (supports verify + --ready argv shapes).
+          printf '%s\n' \
+            '#!/bin/bash' \
+            'set -euo pipefail' \
+            'PHP=${1:?}; SCRIPT=${2:?}' \
+            'case "$SCRIPT" in */tools/health-check.php) ;; *) echo "refuse $SCRIPT" >&2; exit 1 ;; esac' \
+            'if [[ "${3:-}" == "--ready" ]]; then' \
+            '  ROOT=${4:?}; RUNTIME=${5:?}' \
+            '  exec sudo -n -u "$RUNTIME" -- "$PHP" "$SCRIPT" --ready "$ROOT" "$RUNTIME"' \
+            'fi' \
+            'ROOT=${3:?}; VER=${4:?}; SCHEMA=${5:?}; RUNTIME=${6:?}' \
+            'exec sudo -n -u "$RUNTIME" -- "$PHP" "$SCRIPT" "$ROOT" "$VER" "$SCHEMA" "$RUNTIME"' \
+            | sudo tee /usr/local/libexec/secdesk-health-runner >/dev/null
+          sudo chmod 0755 /usr/local/libexec/secdesk-health-runner
+          # Helper uses sudo -n -u <runtime> -- <php> <health-check.php> … (not bare PATH php).
+          echo 'runner ALL=(secdesk-www,nobody) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee /etc/sudoers.d/secdesk-deploy-runtime
+          echo 'secdesk-deploy ALL=(secdesk-www) NOPASSWD: /usr/bin/php, /usr/local/bin/php, /usr/bin/php8.4, /usr/bin/php8.5' | sudo tee -a /etc/sudoers.d/secdesk-deploy-runtime
+          sudo chmod 440 /etc/sudoers.d/secdesk-deploy-runtime
 
       - name: PSR-12 coding standard
         run: composer cs
@@ -73,7 +105,20 @@ jobs:
           SECDESK_MARIADB_DATABASE: secdesk_test
           SECDESK_MARIADB_USER: secdesk_test
           SECDESK_MARIADB_PASSWORD: secdesk_test
-        run: composer test
+          SECDESK_TEST_DEPLOY_USER: secdesk-deploy
+          SECDESK_TEST_RUNTIME_USER: secdesk-www
+          SECDESK_HEALTH_CHECK_RUNNER: /usr/local/libexec/secdesk-health-runner
+          # Identity tests still exercise allow_sudo=false + runner; keep allow_sudo off by default.
+        run: |
+          # Fresh login after usermod so initgroups includes secdesk-www + nobody.
+          # Nested `sg a -c "sg b …"` drops the outer group and breaks fail-closed chgrp.
+          NOBODY_GROUP="$(id -gn nobody 2>/dev/null || echo nogroup)"
+          id
+          getent group secdesk-www "${NOBODY_GROUP}" || true
+          # Preserve Composer + SecDesk env: sudo resets the login env and would
+          # otherwise restore Composer's default 300s process-timeout (setup-php sets 0).
+          sudo -u runner --preserve-env=COMPOSER_PROCESS_TIMEOUT,COMPOSER_NO_INTERACTION,COMPOSER_NO_AUDIT,SECDESK_REQUIRE_MARIADB,SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS,SECDESK_ALLOW_INSECURE_INSTALL,SECDESK_MARIADB_HOST,SECDESK_MARIADB_PORT,SECDESK_MARIADB_DATABASE,SECDESK_MARIADB_USER,SECDESK_MARIADB_PASSWORD,SECDESK_TEST_DEPLOY_USER,SECDESK_TEST_RUNTIME_USER,SECDESK_HEALTH_CHECK_RUNNER,PATH,HOME,GITHUB_WORKSPACE,CI,HOMEBREW_PREFIX \
+            bash -lc 'id; composer test'
 
       - name: Secret scan (basic heuristic)
         run: |

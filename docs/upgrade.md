@@ -1,5 +1,37 @@
 # Upgrade guide
 
+For releases after 0.1.0-alpha.3 is installed, prefer the signed updater (`docs/updater.md`, Admin → Updates + `bin/update.php`). The first deployment of alpha.3 itself remains a manual package upgrade (this file).
+
+## 0.1.0-alpha.2 → 0.1.0-alpha.3 (manual bootstrap, introduces updater)
+
+Alpha.3 is the first release with the signed updater. Deploy it once with the same preserve rules as alpha.1 → alpha.2 (never replace live `config/config.php`, `storage/`, or `public/.user.ini`; do not re-run the installer). Then:
+
+1. **Copy application files** from the alpha.3 package (rsync excludes as in the alpha.2 section below).
+2. **Safe configuration migration** — edit the existing `config/config.php` only:
+   - Set `app.version` to `0.1.0-alpha.3`.
+   - Merge missing `update` keys from `config/config.example.php` without overwriting other settings. Required keys include `channel`, `online_enabled`, `public_key_path`, `privileged_root` (default `__DIR__ . '/../var/secdesk-update'`), and `drain_seconds`.
+   - Never paste GitHub tokens into `config.php`.
+3. **Migration 005** — as the deploy user (with DB access):
+   ```bash
+   php -r 'require "vendor/autoload.php"; $c=require "config/config.php"; $pdo=(new SecDesk\Database\ConnectionFactory())->createFromConfig($c); SecDesk\Database\MigrationManager::fromProjectRoot(__DIR__)->applyPending($pdo, $c["database"]["driver"]); echo SecDesk\Database\MigrationManager::fromProjectRoot(__DIR__)->currentVersion($pdo), "\n";'
+   ```
+   Expect schema version `5` (`update_history` / last-check tables). Opening Admin → Updates also applies pending migrations safely.
+4. **Public key provisioning** — install the Ed25519 public verification key at `config/keys/secdesk-release.pub` (base64). The private signing key must never be placed on the host.
+5. **Privileged workspace** — confirm the app is not under a runtime-writable parent (see `docs/updater.md` deployment containment; do not auto-chmod aaPanel `/www/wwwroot`). Then as the deploy user:
+   ```bash
+   # config: update.runtime_user = PHP-FPM pool user (e.g. secdesk-www)
+   # config: update.health_check_allow_sudo = true
+   # config: update.health_check_php = '/usr/bin/php'  # matches sudoers
+   php bin/update.php provision
+   chown -R deploy:www var/secdesk-update
+   chmod 750 var/secdesk-update
+   chmod 640 var/secdesk-update/writers.lock
+   chmod 640 var/secdesk-update/maintenance.json
+   chmod 750 var/secdesk-update/tools/*.php
+   ```
+6. **Health-check sudoers** — install `resources/update/secdesk-health-sudoers.almalinux.example` (see `docs/updater.md` § AlmaLinux). No unrestricted sudo; no generic setuid.
+7. Confirm `php bin/update.php status` is read-only, recovery engine exists under `var/secdesk-update/tools/recovery-engine.php`, and later releases use prepare + `php bin/update.php apply --plan=...`.
+
 ## 0.1.0-alpha.1 → 0.1.0-alpha.2 (manual)
 
 This release has no in-app updater. Perform a file-level upgrade that **preserves** the live database, `config/config.php`, audit history, `storage/` contents, filesystem ownership/permissions, and aaPanel `public/.user.ini`.

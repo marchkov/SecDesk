@@ -1,35 +1,62 @@
 # Current status
-Date: 2026-12-02
-Current phase: 0.1.0 Foundation — **v0.1.0-alpha.2** technical pre-release on `main`.
-Latest focus: Client IP profiles + private-first deployment docs; manual upgrade from alpha.1.
+Date: 2026-12-03
+Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** (PR #4).
+Latest focus: owner accepted the Oracle Cloud AlmaLinux deployment. Online updates stay disabled. Three updater mutation scenarios are excluded from this release gate.
 
-## Phase 0
-Accepted and merged (PR #1).
+## 0.1.0-alpha.2
+Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
 
-## 0.1.0-alpha.1 — historical evidence
-- Technically accepted, merged, tagged `v0.1.0-alpha.1`.
-- Rebuilt portable package SHA-256: `d7353e20e7b882f884eb7699ca9211e1c6b3b6e0ee697a8e282dcb256ab43a96`.
-- Production acceptance / owner UAT: **still pending**.
+## 0.1.0-alpha.3
+### Implemented
+- Dual-identity deploy:runtime FS model (no world a+/0777; config 0640 group-read).
+- Ancestors effectively writable by runtime refused (owner/group/supplementary groups/ACL write; sticky `/tmp` exception).
+- Containment validated before privileged apply mutations; provision required before apply.
+- Recovery backup includes every updater-managed path (incl. `resources/`, docs, top-level docs, `config.example.php`).
+- `resources/` in managed release inventory + portable package builder.
+- Front-controller (`public/index.php`) maintenance behavior covered by PHPUnit.
+- MariaDB apply/rollback disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override).
+- Disposable SQLite UAT: `bin/uat-prepare-disposable-update.php` + `docs/updater-uat.md`.
+- Health-check `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux uses narrowly scoped sudoers + `health_check_php`; setuid runners rejected.
+- `StorageBackupPolicy`: exclude sessions/tmp/cache/updates/install from `storage.zip`; unreadable persistent fails closed; recovery artifacts deploy-private; `rp-*.failed` quarantine.
+- Rollback restores `fs_metadata` (mode/owner/ACL); health-check as runtime before success; journal+web mirror stay in sync; failure → `manual_recovery`.
+- Introduced-file cleanup removes hidden release markers (e.g. `resources/update/.uat-release-marker`); never unlinks protected update tools.
+- Rollback, automatic rollback, and crash recovery restore `installed-inventory.json` from the recovery snapshot, or remove it when the file was absent. Stale snapshot and legacy `previous_files` entries are trusted only when `application.zip` restored matching bytes. Inventory publish is atomic and fail-closed. A `committing` crash publishes `incoming_files` before `succeeded`.
+- Disposable UAT: signed `0.1.0-alpha.4` success package, signed `0.1.0-alpha.5` post-mutation health-failure package, and `bin/uat-interrupt-apply.php` (waits for a real mutation phase and recovery point; not in the release ZIP).
+- Clean AlmaLinux 10 deployment procedure: `docs/deployment-almalinux.md`.
 
-## 0.1.0-alpha.2 — technical acceptance and release
-- PR #3 technically accepted at HEAD `2e2d415` (owner review).
-- Acceptance CI (inspected independently): Quality `46931278190` — **81 tests / 439 assertions** on PHP 8.4 and 8.5; package `46931278197`.
-- Final release-prep commit `4395640` CI re-verified before merge: Quality `46932719197` — **81 tests / 439 assertions** on PHP 8.4 and 8.5; package `46932719260`.
-- Merged to `main` as `661a6b6`.
-- Tag: `v0.1.0-alpha.2` (pre-release) at `1fa2185`.
-- Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
-- Package SHA-256: `66a3726fc622db7b6ce1140e15a6bc41fc003dc811c2ee78581c037102d3520f` (build https://github.com/marchkov/SecDesk/actions/runs/46932924387).
-- **Production acceptance / owner UAT:** pending on private LAN/VPN direct HTTPS deployment (aaPanel `open_basedir` corrected; upgrade via `docs/upgrade.md`).
+### Accepted deployment
+Owner decision, 2026-12-03. Environment: AlmaLinux 10.3, x86_64, Oracle Cloud Always Free; PHP 8.5.13; Caddy 2.10.2; SQLite 3.46.1; SELinux Enforcing; public HTTPS with Let's Encrypt; separate deployment and PHP-FPM identities. The tree was installed from the GitHub Actions release ZIP. The host had no Git clone, Composer installation, or development tools.
 
-### Implemented (alpha.2)
-- `ClientIpResolver` profiles: `direct` (default), `cloudflare`, `generic_proxy`, `mod_remoteip`
-- Session/audit/rate-limit use resolved client IP; `auth.session_invalidated` reason codes
-- Private-first docs; aaPanel `public/.user.ini` `open_basedir` guidance; `docs/upgrade.md`
-- Admin → Database shows `config.app.version`
+Accepted results:
 
-### Not started
-- 0.1.0-alpha.3 updater (online private GitHub Releases + offline packages)
-- 0.2.0 Nessus Import
+- Clean ZIP deployment: PASS.
+- Artifact and package SHA-256 verification: PASS.
+- Web installer and administrator login: PASS.
+- Configuration and runtime filesystem isolation: PASS.
+- SQLite integrity check: PASS.
+- SELinux Enforcing, no observed AVC denials during tested operations: PASS.
+- Updater provisioning: PASS.
+- Runtime readiness: PASS.
+- Full runtime health check: 8/8 PASS.
+- Restricted sudoers: PASS.
+- HTTP protected-resource checks: PASS.
+- Database schema version: 5.
+
+Resource baseline, not a production sizing requirement: total RAM 949 MiB; available RAM after installation 476 MiB; swap usage 1.7 MiB; application footprint approximately 1.8 MiB.
+
+The accepted procedure is in `docs/deployment-almalinux.md`: restrictive modes immediately after unzip; Caddy ACL on `public/` only; installer limited to a trusted client address until the lock exists; `config/` writable by PHP-FPM only during the wizard, then modes and SELinux labels restored; `update.privileged_root` is the absolute path `/opt/secdesk/var/secdesk-update`; sudoers allows the readiness command and the version-plus-schema verification command, not an unrestricted argument wildcard; two ondemand PHP-FPM workers on a 1 GB VPS; `expose_php` off. `update.online_enabled` stays false.
+
+### Excluded from this release gate
+By project owner decision, these additional manual Proxmox scenarios are not part of the alpha.3 gate and are not reported as manually passed. Automated regression coverage exists. Final manual infrastructure UAT on the latest HEAD was not completed:
+
+- Two consecutive Apply → Rollback cycles.
+- Automatic rollback after post-mutation health failure.
+- Crash recovery after interrupted mutation.
+
+MariaDB apply/rollback remains disabled until a disposable MariaDB verification. Online updates remain disabled by default.
+
+### Verified in CI
+Linux CI on the release commit (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable release package) is required before merge. Run URLs and the published ZIP SHA-256 are in the GitHub pre-release `v0.1.0-alpha.3` notes. The attached manifest signature uses the release-package job's ephemeral Ed25519 key; `ci-release.pub` verifies that build only. It is not installed as the host update key. Online updates stay disabled.
 
 ## Next
-Owner UAT of alpha.2 on the private host; then alpha.3 updater when approved.
+Publish pre-release `v0.1.0-alpha.3` from merged `main`. Do not deploy it automatically. The following stage is `feature/nessus-import`, target `v0.2.0-alpha.1`: an implementation plan only, until the project owner reviews it. Do not commit real vulnerability reports or institutional infrastructure data.

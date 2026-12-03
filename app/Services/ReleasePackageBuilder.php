@@ -56,7 +56,7 @@ final class ReleasePackageBuilder
 
     private function mirrorApplication(string $root, string $stage): void
     {
-        $directories = ['app', 'bin', 'config', 'database', 'docs', 'lang', 'public', 'storage'];
+        $directories = ['app', 'bin', 'config', 'database', 'docs', 'lang', 'public', 'resources', 'storage'];
         foreach ($directories as $directory) {
             $this->copyTree(
                 $root . DIRECTORY_SEPARATOR . $directory,
@@ -65,7 +65,14 @@ final class ReleasePackageBuilder
                     if ($directory === 'config' && ($relativePosix === 'config.php' || str_ends_with($relativePosix, '/config.php'))) {
                         return false;
                     }
-                    if ($directory === 'bin' && $relativePosix === 'build-release-package.php') {
+                    if (
+                        $directory === 'bin'
+                        && in_array($relativePosix, [
+                            'build-release-package.php',
+                            'uat-prepare-disposable-update.php',
+                            'uat-interrupt-apply.php',
+                        ], true)
+                    ) {
                         return false;
                     }
                     if ($directory === 'storage') {
@@ -214,6 +221,9 @@ final class ReleasePackageBuilder
             'public/index.php',
             'public/assets/js/theme-boot.js',
             'public/assets/vendor/bootstrap/css/bootstrap.min.css',
+            'resources/update/recovery-engine.php',
+            'resources/update/health-check.php',
+            'resources/update/secdesk-health-sudoers.almalinux.example',
             'storage/.htaccess',
             'storage/database/.gitkeep',
             'storage/logs/.gitkeep',
@@ -238,6 +248,8 @@ final class ReleasePackageBuilder
                 'phpstan.neon',
                 'phpcs.xml',
                 'bin/build-release-package.php',
+                'bin/uat-prepare-disposable-update.php',
+                'bin/uat-interrupt-apply.php',
                 '.git',
             ] as $path
         ) {

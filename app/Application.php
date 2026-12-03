@@ -15,6 +15,7 @@ use SecDesk\Authorization\Gate;
 use SecDesk\Controllers\Admin\AuditController;
 use SecDesk\Controllers\Admin\DatabaseController;
 use SecDesk\Controllers\Admin\SettingsController;
+use SecDesk\Controllers\Admin\UpdatesController;
 use SecDesk\Controllers\Admin\UsersController;
 use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
@@ -31,6 +32,7 @@ use SecDesk\Repositories\AuditRepository;
 use SecDesk\Repositories\LoginAttemptRepository;
 use SecDesk\Repositories\SessionRepository;
 use SecDesk\Repositories\SettingsRepository;
+use SecDesk\Repositories\UpdateRepository;
 use SecDesk\Repositories\UserRepository;
 use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
@@ -81,7 +83,13 @@ final class Application
      */
     public function handle(Request $request): Response
     {
+        $writerGate = null;
         try {
+            // Gate ALL requests (including GET/session) before bootstrap when updater is provisioned.
+            $writerGate = $this->acquireWriterGateBeforeBootstrap();
+            if ($writerGate !== null) {
+                $this->assertMaintenanceClearUnderGate();
+            }
             $request = $this->bootstrap($request);
             $response = $this->dispatch($request);
         } catch (AuthorizationException $exception) {
@@ -95,8 +103,42 @@ final class Application
             }
         } catch (Throwable $exception) {
             $response = $this->errorResponse($exception);
+        } finally {
+            $writerGate?->release();
         }
         return $this->securityHeaders($response);
+    }
+
+    /**
+     * Shared writer gate before bootstrap so updates can drain GET/session traffic too.
+     */
+    private function acquireWriterGateBeforeBootstrap(): ?\SecDesk\Update\WriterGate
+    {
+        $privileged = \SecDesk\Update\MaintenanceGate::resolvePrivilegedRoot($this->root);
+        $lockPath = $privileged . '/writers.lock';
+        $provisioned = \SecDesk\Update\PrivilegedWorkspace::isProvisioned($privileged);
+        if (!$provisioned) {
+            return null;
+        }
+        // Fail closed once provisioned: missing, symlink, or inaccessible lock.
+        if (!is_file($lockPath) || is_link($lockPath)) {
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
+        }
+        try {
+            $gate = new \SecDesk\Update\WriterGate($lockPath);
+            $gate->acquireShared(3);
+            return $gate;
+        } catch (Throwable) {
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
+        }
+    }
+
+    private function assertMaintenanceClearUnderGate(): void
+    {
+        $status = \SecDesk\Update\MaintenanceGate::inspect($this->root);
+        if (!empty($status['enabled'])) {
+            throw new AuthorizationException('SecDesk is temporarily unavailable for maintenance.');
+        }
     }
 
     private function bootstrap(Request $request): Request
@@ -306,6 +348,17 @@ final class Application
             $this->translator()
         );
         $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator());
+        $updates = new UpdatesController(
+            $this->config,
+            $this->root,
+            new UpdateRepository($this->pdo()),
+            $this->audit(),
+            $this->gate(),
+            $this->auth(),
+            $this->csrf(),
+            $this->view(),
+            $this->translator()
+        );
         $profile = new ProfileController(
             $this->users(),
             $this->sessions(),
@@ -331,6 +384,10 @@ final class Application
         $router->post('/admin/settings', fn () => $settings->save($request));
         $router->get('/admin/database', fn () => $database->index($request));
         $router->get('/admin/audit', fn () => $audit->index($request));
+        $router->get('/admin/updates', fn () => $updates->index($request));
+        $router->post('/admin/updates/check', fn () => $updates->check($request));
+        $router->post('/admin/updates/import', fn () => $updates->importOffline($request));
+        $router->post('/admin/updates/prepare', fn () => $updates->prepare($request));
         $router->get('/profile', fn () => $profile->index($request));
         $router->post('/profile/password', fn () => $profile->changePassword($request));
 

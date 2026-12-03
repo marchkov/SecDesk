@@ -8,7 +8,9 @@
         "ext-json": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
-        "ext-pdo": "*"
+        "ext-pdo": "*",
+        "ext-sodium": "*",
+        "ext-zip": "*"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
@@ -42,6 +44,7 @@
         "package": "php bin/build-release-package.php"
     },
     "config": {
+        "process-timeout": 0,
         "sort-packages": true
     }
 }

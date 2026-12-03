@@ -18,7 +18,33 @@ return [
         'timezone' => 'UTC',
         'locale' => 'cs',
         'theme' => 'dark',
-        'version' => '0.1.0-alpha.2',
+        'version' => '0.1.0-alpha.3',
+    ],
+
+    // Release updater (optional online; offline always available when packages are imported).
+    'update' => [
+        'channel' => 'alpha', // alpha | beta | stable
+        'online_enabled' => false,
+        'github_owner' => '',
+        'github_repository' => '',
+        // Never store tokens in config.php. Use env or a root-owned file outside the web tree.
+        'github_token_env' => 'SECDESK_GITHUB_TOKEN',
+        'github_token_file' => null,
+        'public_key_path' => __DIR__ . '/keys/secdesk-release.pub',
+        'allow_downgrade' => false,
+        // Deploy-owned workspace (lock, journal, recovery, trusted staging). Must NOT be under storage/.
+        // Own as the deploy identity; PHP-FPM must not write here. Prefer a dedicated least-privilege user.
+        'privileged_root' => __DIR__ . '/../var/secdesk-update',
+        'drain_seconds' => 15,
+        // Linux: runtime_user is required for provision/apply containment (PHP-FPM pool user).
+        'deploy_user' => null,   // e.g. 'secdesk-deploy'
+        'runtime_user' => null,  // required on Linux, e.g. 'secdesk-www'
+        // AlmaLinux: prefer scoped sudoers (see resources/update/secdesk-health-sudoers.almalinux.example).
+        'health_check_allow_sudo' => false,
+        // Absolute PHP CLI path that must match sudoers when health_check_allow_sudo=true.
+        'health_check_php' => null, // e.g. '/usr/bin/php'
+        // Optional non-setuid host helper (must not be setuid/setgid); usually null on AlmaLinux.
+        'health_check_runner' => null,
     ],
 
     'database' => [

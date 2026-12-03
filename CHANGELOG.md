@@ -2,8 +2,42 @@
 
 ## Unreleased
 
-### Planned
-- 0.1.0-alpha.3 Release Management & Updater (roadmap only; not started).
+## 0.1.0-alpha.3 — 2026-12-03
+
+### Added
+- Release Management & Updater: online private GitHub Releases and offline packages with shared SHA-256 + Ed25519 verification.
+- Privileged CLI `bin/update.php` (`status`, `check`, `prepare`, `apply`, `rollback --confirm`, `recover`) and standalone `bin/update-recover.php`.
+- Admin → Updates (check/import/prepare only; CSRF + `admin.updates.manage`); web status mirror is not authoritative.
+- Deploy-owned `var/secdesk-update` workspace (lock, journal, recovery, trusted staging) separate from web inbox.
+- Backup/maintenance/rollback/health-check pipeline; configuration migrator preserving operator settings.
+- Migration `005_update_management`; signing tooling `bin/sign-release-bundle.php`; `docs/updater.md`.
+
+### Security
+- Tokens/private keys never in browser, logs, audit, or packages; CLI copies inbox packages to exclusive trusted staging and re-verifies those bytes; ZIP traversal/symlink/exact-inventory guards.
+- One exclusive lock across apply and automatic rollback; durable recovery journal; status is read-only; SQLite `VACUUM INTO` only; MariaDB native dump/restore.
+
+### Changed
+- Privileged apply blocked for merge until review of trust-boundary fixes on PR #4.
+- Second review: pre-provisioned WriterGate (runtime read-only shared), authoritative privileged maintenance only, single recovery engine with MariaDB support, health checks under runtime identity, dual-identity Linux CI.
+- Third review: refuse runtime-writable ancestors (aaPanel containment docs; no auto-chmod of shared parents); writers.lock 0640 with fail-closed missing/symlink/inaccessible; reject group-write on privileged tools/state; identity tests assert real int exit codes and HTTP probes.
+- Dual-identity layout: deploy:runtime ownership with group-read code/config and group-write storage; no world-readable config fallback; privileged_root/storage setgid for group inheritance.
+- Final stabilization: backup all updater-managed paths including `resources/`; containment before apply mutations; supplementary groups + ACL awareness; MariaDB updater gated until verified; disposable SQLite UAT fixture script.
+- Health checks: `assertReady()` executes `--ready` and verifies effective runtime UID; AlmaLinux scoped sudoers + absolute `health_check_php`; reject setuid runners; validate helper ownership/ancestors; never substitute deploy identity.
+- Recovery backups: exclude ephemeral storage (PHP sessions/tmp/cache/updates/install); fail closed on unreadable persistent files; recovery dirs/files `0700`/`0600` deploy-private; incomplete points quarantined as `rp-*.failed`.
+- Rollback restores captured filesystem metadata/ACLs, requires runtime health check before success, and syncs the Admin status mirror (`rolled_back`).
+- Rollback removes introduced release files including hidden markers under `resources/update/`; protected recovery tools are retained.
+- Rollback restores the previous installed release inventory, including removing `installed-inventory.json` when the pre-update tree had none. Stale and legacy recovery inventories cannot keep files that were not in the backup. Manual rollback, automatic rollback, and crash recovery share that path.
+- Disposable updater UAT can build a signed health-failure package and interrupt apply only after a recovery point exists (`docs/updater-uat.md`).
+- Clean AlmaLinux 10 install with Caddy, PHP-FPM 8.5, SQLite, and SELinux enforcing is documented in `docs/deployment-almalinux.md`. The release ZIP has no Git metadata and no Composer dev dependencies.
+- AlmaLinux procedure after the accepted install: restrictive modes immediately after unzip; Caddy read/traverse ACL on `public/` only; installer limited to a trusted client until the lock exists; temporary PHP-FPM write on `config/` with modes and SELinux labels restored afterward; absolute `update.privileged_root`; readiness and verification sudoers patterns instead of an argument wildcard; two ondemand PHP-FPM workers on a 1 GB VPS; PHP version exposure disabled.
+
+### Notes
+- Owner accepted a clean ZIP deployment on Oracle Cloud Always Free (AlmaLinux 10.3, PHP 8.5.13, Caddy 2.10.2, SQLite 3.46.1, SELinux Enforcing, public HTTPS, separate deploy and PHP-FPM identities, schema 5). Accepted checks: ZIP deploy, artifact and package SHA-256, installer and administrator login, configuration and runtime filesystem isolation, SQLite integrity, no observed AVC denials during tested operations, updater provisioning, runtime readiness, health check 8/8, restricted sudoers, and HTTP protection of config and storage.
+- Resource figures from that host (949 MiB RAM, 476 MiB available after install, 1.7 MiB swap, about 1.8 MiB application footprint) are a baseline, not a production sizing requirement.
+- Online updates stay disabled by default.
+- Not manually passed, by owner decision: two consecutive Apply → Rollback cycles, automatic rollback after post-mutation health failure, and crash recovery after interrupted mutation. Those paths have automated regression coverage only.
+- MariaDB updater apply/rollback stays gated.
+- The pre-release manifest signature is from the release-package job's ephemeral Ed25519 key. The private key is discarded. `ci-release.pub` verifies that build only and is not the host update key. Online updates stay disabled.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 
@@ -20,6 +54,9 @@
 - `session_bind_ip` remains independently configurable and now binds to the resolved client IP (stable behind rotating Cloudflare edges when that optional path is configured).
 - Architecture / requirements / security / deployment docs reoriented to private corporate deployment (no public inbound Internet required).
 - Release packaging excludes host-managed `.user.ini` files.
+
+### Notes
+- Owner UAT accepted on PHP 8.5 / Apache / aaPanel / SQLite (login, sessions, version, users, audit, client IP, locale/theme, logout/login).
 
 ## 0.1.0-alpha.1 — 2026-12-02
 

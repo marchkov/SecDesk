@@ -31,7 +31,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: mbstring, openssl, pdo, pdo_sqlite, zip
+          extensions: mbstring, openssl, pdo, pdo_sqlite, zip, sodium
           coverage: none
           tools: composer:v2
 
@@ -93,7 +93,12 @@ jobs:
           if missing:
               print('Missing required entries:', *missing, sep='\n')
               raise SystemExit(1)
-          forbidden_parts = ['/tests/', '/.github/', '/config/config.php', '/phpunit.xml', '/vendor/phpunit/']
+          forbidden_parts = [
+              '/tests/', '/.github/', '/config/config.php', '/phpunit.xml', '/vendor/phpunit/',
+              '/bin/build-release-package.php',
+              '/bin/uat-prepare-disposable-update.php',
+              '/bin/uat-interrupt-apply.php',
+          ]
           hits = []
           for n in names:
               norm = '/' + n.replace('\\', '/')
@@ -127,6 +132,8 @@ jobs:
           test ! -e "$APP/.github"
           test ! -e "$APP/config/config.php"
           test ! -e "$APP/bin/build-release-package.php"
+          test ! -e "$APP/bin/uat-prepare-disposable-update.php"
+          test ! -e "$APP/bin/uat-interrupt-apply.php"
 
           # No Windows-style nested path left behind by bad separators
           if find "$VERIFY" -name '*\\*' | grep -q .; then
@@ -144,6 +151,39 @@ jobs:
           test -n "$TOKEN_OUT"
           echo "Linux unzip + autoload + setup-token verification passed"
 
+      - name: Build and verify signed update bundle (ephemeral CI key)
+        run: |
+          VERSION="${{ steps.build.outputs.version }}"
+          php -r '
+            $k = sodium_crypto_sign_keypair();
+            file_put_contents("dist/ci-release.sk", base64_encode(sodium_crypto_sign_secretkey($k)));
+            file_put_contents("dist/ci-release.pub", base64_encode(sodium_crypto_sign_publickey($k)));
+          '
+          export SECDESK_RELEASE_PRIVATE_KEY_FILE="$PWD/dist/ci-release.sk"
+          php bin/sign-release-bundle.php "$VERSION" alpha dist
+          test -f dist/manifest.json
+          test -f dist/manifest.json.sig
+          php -r '
+            require "vendor/autoload.php";
+            $v = getenv("VERSION");
+            $pub = file_get_contents("dist/ci-release.pub");
+            $pk = base64_decode(trim($pub), true);
+            $verifier = new SecDesk\Update\PackageVerifier($pk);
+            $verifier->verifyBundle(
+              "dist/SecDesk-$v.zip",
+              "dist/manifest.json",
+              "dist/manifest.json.sig",
+              "0.0.0-alpha.1",
+              "alpha"
+            );
+            echo "signed-bundle-ok\n";
+          '
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+
+      - name: Discard ephemeral private key
+        run: rm -f dist/ci-release.sk
+
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -151,4 +191,7 @@ jobs:
           path: |
             ${{ steps.build.outputs.zip }}
             ${{ steps.build.outputs.sha }}
+            dist/manifest.json
+            dist/manifest.json.sig
+            dist/ci-release.pub
           if-no-files-found: error
