@@ -1,10 +1,18 @@
 # Nessus Import — v0.2.0-alpha.1
 
-Status: draft for project-owner review. This document is the plan only. Do not implement it until the owner accepts or changes it.
+Status: accepted as the implementation baseline, with the amendments below. Implementation is on `feature/nessus-import`. Do not merge, publish, or deploy until the owner reviews the application.
 
 Target branch: `feature/nessus-import`. Target version: `v0.2.0-alpha.1`.
 
 No real vulnerability reports, hostnames, addresses, or institutional infrastructure data may be committed. Fixtures use documentation names and documentation IP ranges only.
+
+## Accepted amendments
+
+- An IP-only Host cell is a valid asset observation. Repeated scans of that address in the same confirmed network reuse the asset. The address is not a permanent global identity. A changed hostname, a changed address that conflicts with another asset, or more than one asset already seen at that address on that network requires an operator choice. Assets are not merged silently. `asset_identities` keeps source, kind, and key so a later Wazuh agent identity can be added without reusing the Nessus port key.
+- A network is a label, not a permanent home for an asset. An asset may have several addresses. Each address sighting and each observation keeps the network it was seen on. VLAN id and confirmed CIDR are different columns. Import never derives a CIDR from a host address. Filename tokens such as VLAN195, VLAN197, and VLAN199 are editable suggestions. Case and filename suffixes do not create a second label.
+- Preview writes no canonical vulnerability rows. Uploads live under `storage/tmp/nessus-preview/` and are bound to the authenticated user. Accept rechecks authorization, CSRF, file bytes, and options. Parsing streams the CSV. Limits for file size, rows, and batch size are configurable. Abandoned previews expire. `imported_file_digests` rejects a concurrent duplicate at the database. Import commits take the updater shared writer lock and refuse maintenance mode.
+- Original CSV retention is on by default, with an explicit opt-out. Retained files use generated names under `storage/imports/`, outside the web root. Each accepted file is its own transaction. A retained copy is removed if that transaction rolls back.
+- `first_seen` is the earliest observation time and `last_seen` is the latest. Current severity comes from the latest observation time, not from the latest import. Scan time and import time stay separate. A missing scan time blocks acceptance until the operator confirms a timestamp. Absence of a finding is not remediation. Missing CVSS scores stay null.
 
 ## Goal
 
@@ -47,7 +55,7 @@ Proposed tables, limited to what this import needs:
 - `findings` — persistent identity, asset, plugin, protocol, port, current severity, first_seen, last_seen, state. Alpha.1 writes `open` only.
 - `observations` — finding, scan, severity, cvss text and version as reported, synopsis, description, solution, see-also, plugin output, port, protocol. One Nessus data row is one observation.
 - `import_batches` — user, created_at, status (`previewed`, `completed`, `partial_failure`, `failed`).
-- `import_files` — batch, original filename, byte size, SHA-256, status, row counts, error summary. The original bytes are not stored unless the operator explicitly chooses “retain original”.
+- `import_files` — batch, original filename, byte size, SHA-256, status, row counts, error summary. Original bytes are stored under `storage/imports/` unless the operator opts out.
 
 Finding identity for Nessus, stored as columns and a unique key:
 
@@ -64,10 +72,10 @@ That matches `DATABASE.md`. The same host, plugin, protocol, and port updates th
 3. Preview writes nothing except an audit event that an import was previewed (user, file count, no row text). The preview shows, per file: detected headers, scan name and start time, host count, row count, severity counts, VLAN labels, warnings, and blocking errors.
 4. Validation rejects a file that is not CSV, has no recognized header row, or fails UTF-8 decoding. A warning does not block acceptance. Plugin 19506 is optional. Missing scan time, policy, or VLAN is a warning. The operator can set a scan name, start time, and VLAN label in the preview before accepting. Those overrides apply to that file only.
 5. VLAN comes from a recognized column when present (`VLAN`, `NetBIOS` is not a VLAN). Otherwise the filename stem is offered as a label, marked as a filename fallback. The operator can replace it. Unknown labels are created. No CIDR is inferred.
-6. Host matching inside one file: same normalized hostname and address attach to one asset. If an existing asset has that address and a different hostname, the preview lists it as “needs review” and acceptance does not merge the assets. The operator chooses “use existing” or “create new” per conflict. IP alone never selects an asset.
+6. Host matching follows the accepted amendments. An IP-only host matches an existing address sighting in the same confirmed network. A hostname matches `hostname_key` and can gain a new address. Conflicting hostname, address, or network evidence is listed for review. The operator chooses “use existing” or “create new”. Ambiguous assets are not merged silently.
 7. Accept runs one database transaction per file. A failure rolls that file back, stores the error on `import_files`, and continues with the remaining accepted files. The batch is `completed` only when every accepted file commits, `partial_failure` when at least one commits and one rolls back, and `failed` when none commit. Preview data is discarded after the result page.
 8. SHA-256 is the exact file bytes, not a hash of selected columns. A hash already stored on a `completed` import file is a duplicate: the new file is refused and the previous import id is shown. A hash that only exists on a failed attempt can be imported again.
-9. Optional “retain original” stores the file under `storage/imports/` (not under `public/`), mode group-readable by the deploy user and not web-served. Default is off.
+9. “Retain original” stores the file under `storage/imports/` (not under `public/`), mode group-readable by the deploy user and not web-served. The checkbox is on by default. Unchecking it posts an explicit opt-out.
 
 CSV rules, from `docs/integrations/nessus.md`:
 

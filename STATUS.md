@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-03
-Current phase: 0.2.0 Nessus Import — plan for **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: implementation plan is drafted for owner review. No Nessus code is started.
+Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
+Latest focus: implementation is ready for owner review. It is not merged, published, or deployed.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
@@ -58,7 +58,21 @@ MariaDB apply/rollback remains disabled until a disposable MariaDB verification.
 ### Verified in CI
 Linux CI on the release commit (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable release package) is required before merge. Run URLs and the published ZIP SHA-256 are in the GitHub pre-release `v0.1.0-alpha.3` notes. The attached manifest signature uses the release-package job's ephemeral Ed25519 key; `ci-release.pub` verifies that build only. It is not installed as the host update key. Online updates stay disabled.
 
-## Next
-`v0.1.0-alpha.3` is published and was not deployed by this step: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.3 at `07cae6b27936936abc698273efb3763700b3e7a4`. ZIP SHA-256 `3347a845f2d4238fe927ce6c93fdae758e17dda12e081c183c0dd7eb28302696`.
+## 0.2.0-alpha.1
+### Implemented
+- Schema 6 on SQLite and MariaDB: networks, assets, address history, source identities, scans, findings, observations, and import preview/acceptance tables.
+- Streaming Nessus CSV parser and canonical import. IP-only hosts match inside one confirmed network. Conflicting hostname, address, or network evidence waits for an operator choice. `first_seen`, `last_seen`, and current severity follow observation time.
+- Multi-file preview outside `public/`, bound to the signed-in user. Each accepted file is its own transaction. Originals are retained under `storage/imports/` unless the operator opts out.
+- Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import. Czech and English, dark and light, existing roles. Info is excluded until the filter includes it.
+- Not in this version: remediation, scan comparison, Wazuh, HTML/PDF parsing, LDAP, and online updater activation.
 
-Review `docs/plans/nessus-import-0.2.0-alpha.1.md` before any Nessus implementation. Do not commit real vulnerability reports or institutional infrastructure data.
+### Verified locally
+PHP 8.5.1. PHPStan reports no errors. PHPCS reports no errors. `NessusImportTest`, `MigrationManagerTest`, `FoundationHttpTest`, and `ConcurrentLastAdminTest` passed on SQLite (124 assertions in that run). MariaDB was not configured, so those three cases were skipped. PHP 8.4 was not run on this machine. A disposable local server showed the dashboard, finding list and detail, host, scan history, import form, and VLAN page in Czech and English and in both themes. The plugin name `Example <script>` stayed visible text.
+
+The full local PHPUnit run still reports the existing Windows updater errors: privileged directories cannot be hardened to mode 0750. Those tests belong to Linux CI. They are not a Nessus result.
+
+### Not yet verified
+Linux CI on PHP 8.4 and 8.5, including MariaDB, and the portable package checksum. The 0.2.0 roadmap checkbox stays open until that evidence exists. No real reports were used.
+
+## Next
+Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.

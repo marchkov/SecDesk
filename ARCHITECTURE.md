@@ -14,4 +14,4 @@ Token-gated multi-step wizard; progress bound to the authorized setup session; a
 ## UI
 Bootstrap 5.3 color modes (`data-bs-theme`) + vanilla JS, local assets only, cs/en dictionaries. Dark/cs are administrator defaults (`settings.*`). Per-user `preferred_theme` / `preferred_locale` override after login; anonymous theme uses cookie. Dashboard explicitly states that empty/no-scan is not a security proof.
 ## Integrations
-Source adapters remain future work (Nessus first, Wazuh later). Preserve provenance and avoid automatic merges on IP/CVE alone. Integrations are pull/import oriented and must not exfiltrate corporate vulnerability or inventory data.
+Nessus CSV import lives in `app/Integrations/Nessus/` (parser and VLAN labels only) and `app/Services/Import/` (canonical writes). Wazuh is still a later adapter and must use `asset_identities` rather than the Nessus port key. An IP is network-scoped evidence, not a global asset id. Integrations are pull/import oriented and must not exfiltrate corporate vulnerability or inventory data.

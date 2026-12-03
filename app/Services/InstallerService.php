@@ -426,7 +426,7 @@ final class InstallerService
         $example['app']['locale'] = (string) ($app['locale'] ?? 'cs');
         $example['app']['timezone'] = (string) ($app['timezone'] ?? 'UTC');
         $example['app']['theme'] = (string) ($app['theme'] ?? 'dark');
-        $example['app']['version'] = '0.1.0-alpha.3';
+        $example['app']['version'] = '0.2.0-alpha.1';
         $example['database'] = $database;
         $example['security']['trusted_proxies'] = [];
 

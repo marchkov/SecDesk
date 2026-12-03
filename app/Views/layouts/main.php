@@ -10,7 +10,10 @@ use SecDesk\Support\Theme;
 /** @var array<string, mixed>|null $authUser */
 $theme = Theme::normalize(isset($theme) ? (string) $theme : null);
 $locale = Locale::normalize(isset($locale) ? (string) $locale : null);
-$isAdmin = is_array($authUser) && ($authUser['role'] ?? '') === 'admin';
+$role = is_array($authUser) ? (string) ($authUser['role'] ?? '') : '';
+$isAdmin = $role === 'admin';
+$canReadFindings = $role === 'admin' || $role === 'technician' || $role === 'viewer';
+$canImport = $role === 'admin' || $role === 'technician';
 $themeLocked = is_array($authUser);
 ?>
 <!DOCTYPE html>
@@ -29,6 +32,15 @@ $themeLocked = is_array($authUser);
         <a class="navbar-brand" href="/dashboard"><?= $e($t('app.name')) ?></a>
         <div class="navbar-nav me-auto">
             <a class="nav-link" href="/dashboard"><?= $e($t('nav.dashboard')) ?></a>
+            <?php if ($canReadFindings): ?>
+                <a class="nav-link" href="/networks"><?= $e($t('nav.networks')) ?></a>
+                <a class="nav-link" href="/hosts"><?= $e($t('nav.hosts')) ?></a>
+                <a class="nav-link" href="/vulnerabilities"><?= $e($t('nav.vulnerabilities')) ?></a>
+                <a class="nav-link" href="/scans"><?= $e($t('nav.scans')) ?></a>
+            <?php endif; ?>
+            <?php if ($canImport): ?>
+                <a class="nav-link" href="/import"><?= $e($t('nav.import')) ?></a>
+            <?php endif; ?>
             <?php if ($isAdmin): ?>
                 <a class="nav-link" href="/admin/users"><?= $e($t('nav.users')) ?></a>
                 <a class="nav-link" href="/admin/settings"><?= $e($t('nav.settings')) ?></a>

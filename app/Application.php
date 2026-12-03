@@ -19,6 +19,8 @@ use SecDesk\Controllers\Admin\UpdatesController;
 use SecDesk\Controllers\Admin\UsersController;
 use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
+use SecDesk\Controllers\ImportController;
+use SecDesk\Controllers\InventoryController;
 use SecDesk\Controllers\InstallController;
 use SecDesk\Controllers\ProfileController;
 use SecDesk\Controllers\LocaleController;
@@ -33,6 +35,7 @@ use SecDesk\Repositories\LoginAttemptRepository;
 use SecDesk\Repositories\SessionRepository;
 use SecDesk\Repositories\SettingsRepository;
 use SecDesk\Repositories\UpdateRepository;
+use SecDesk\Repositories\VulnerabilityReadRepository;
 use SecDesk\Repositories\UserRepository;
 use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
@@ -317,7 +320,20 @@ final class Application
 
         $router = new Router();
         $auth = new AuthController($this->auth(), $this->csrf(), $this->view(), $this->translator());
-        $dashboard = new DashboardController($this->view(), $this->gate(), $this->auth());
+        $read = new VulnerabilityReadRepository($this->pdo());
+        $dashboard = new DashboardController($this->view(), $this->gate(), $this->auth(), $read);
+        $inventory = new InventoryController($read, $this->view(), $this->gate(), $this->auth(), $this->translator());
+        $import = new ImportController(
+            $this->root,
+            $this->pdo(),
+            $this->config,
+            $this->audit(),
+            $this->gate(),
+            $this->auth(),
+            $this->csrf(),
+            $this->view(),
+            $this->translator()
+        );
         $users = new UsersController(
             $this->users(),
             $this->sessions(),
@@ -375,6 +391,18 @@ final class Application
         $router->post('/logout', fn () => $auth->logout($request));
         $router->get('/', fn () => $dashboard->index($request));
         $router->get('/dashboard', fn () => $dashboard->index($request));
+        $router->get('/networks', fn () => $inventory->networks($request));
+        $router->get('/networks/{id}', fn (array $p) => $inventory->network($request, (int) $p['id']));
+        $router->get('/hosts', fn () => $inventory->hosts($request));
+        $router->get('/hosts/{id}', fn (array $p) => $inventory->host($request, (int) $p['id']));
+        $router->get('/vulnerabilities', fn () => $inventory->findings($request));
+        $router->get('/vulnerabilities/{id}', fn (array $p) => $inventory->finding($request, (int) $p['id']));
+        $router->get('/scans', fn () => $inventory->scans($request));
+        $router->get('/scans/{id}', fn (array $p) => $inventory->scan($request, (int) $p['id']));
+        $router->get('/import', fn () => $import->index($request));
+        $router->post('/import', fn () => $import->stage($request));
+        $router->get('/import/{token}', fn (array $p) => $import->preview($request, (string) $p['token']));
+        $router->post('/import/{token}', fn (array $p) => $import->accept($request, (string) $p['token']));
         $router->get('/admin/users', fn () => $users->index($request));
         $router->post('/admin/users', fn () => $users->create($request));
         $router->post('/admin/users/{id}', fn (array $p) => $users->update($request, (int) $p['id']));

@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+/** @var callable(string, array<string, scalar|null>=): string $t */
+/** @var callable(?string): string $e */
+/** @var array<string, mixed> $host */
+?>
+<div class="sd-card">
+    <h1 class="h3"><?= $e((string) ($host['hostname'] ?: $host['display_name'])) ?></h1>
+    <p><?= $e($t('hosts.addresses')) ?>:
+        <?php foreach ($host['addresses'] as $address): ?>
+            <?= $e((string) $address['address']) ?> <span class="text-body-secondary">(<?= $e((string) $address['first_seen']) ?> – <?= $e((string) $address['last_seen']) ?>)</span>
+        <?php endforeach; ?>
+    </p>
+    <p><?= $e($t('hosts.networks')) ?>: <?= $e(implode(', ', $host['networks'])) ?></p>
+    <h2 class="h5"><?= $e($t('hosts.findings')) ?></h2>
+    <table class="table">
+        <thead><tr><th><?= $e($t('findings.plugin')) ?></th><th><?= $e($t('findings.severity')) ?></th><th><?= $e($t('findings.port')) ?></th><th><?= $e($t('findings.last_seen')) ?></th></tr></thead>
+        <tbody>
+        <?php foreach ($host['findings'] as $finding): ?>
+            <tr>
+                <td><a href="/vulnerabilities/<?= $e((string) $finding['id']) ?>"><?= $e((string) $finding['plugin_id']) ?> <?= $e((string) $finding['plugin_name']) ?></a></td>
+                <td><?= $e($t('severity.' . (string) $finding['current_severity'])) ?></td>
+                <td><?= $e((string) $finding['protocol']) ?>/<?= $e((string) $finding['port']) ?></td>
+                <td><?= $e((string) $finding['last_seen']) ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>

@@ -6,7 +6,7 @@ Read [CONTEXT.md](CONTEXT.md), [AGENTS.md](AGENTS.md), [ROADMAP.md](ROADMAP.md),
 
 ## Current state
 
-Phase 0 accepted. **0.1.0-alpha.2** and **0.1.0-alpha.3** are published pre-releases. **0.2.0-alpha.1** Nessus Import is a plan on `feature/nessus-import` and is not started. See [STATUS.md](STATUS.md).
+Phase 0 accepted. **0.1.0-alpha.2** and **0.1.0-alpha.3** are published pre-releases. **0.2.0-alpha.1** Nessus Import is implemented on `feature/nessus-import` and is waiting for review. It is not merged or published. See [STATUS.md](STATUS.md).
 
 ## Quick start (developers)
 

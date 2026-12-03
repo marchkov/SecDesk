@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+- Nessus CSV import for v0.2.0-alpha.1: multi-file upload, per-file preview, VLAN suggestion, and one transaction per accepted file.
+- Dashboard, Networks, Hosts, Vulnerabilities, and Scans views with severity counts, filters, and finding history.
+- Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations.
+
+### Security
+- Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.
+- Original CSVs are retained outside the web root unless the operator opts out. Duplicate file hashes cannot commit twice.
+- Imported text is escaped. Import commits pause while updater maintenance is on.
+
 ## 0.1.0-alpha.3 — 2026-12-03
 
 ### Added
