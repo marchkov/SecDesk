@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.1.0-alpha.3 — 2026-12-02 (unreleased / PR)
+## 0.1.0-alpha.3 — 2026-12-03
 
 ### Added
 - Release Management & Updater: online private GitHub Releases and offline packages with shared SHA-256 + Ed25519 verification.
@@ -29,6 +29,14 @@
 - Rollback restores the previous installed release inventory, including removing `installed-inventory.json` when the pre-update tree had none. Stale and legacy recovery inventories cannot keep files that were not in the backup. Manual rollback, automatic rollback, and crash recovery share that path.
 - Disposable updater UAT can build a signed health-failure package and interrupt apply only after a recovery point exists (`docs/updater-uat.md`).
 - Clean AlmaLinux 10 install with Caddy, PHP-FPM 8.5, SQLite, and SELinux enforcing is documented in `docs/deployment-almalinux.md`. The release ZIP has no Git metadata and no Composer dev dependencies.
+- AlmaLinux procedure after the accepted install: restrictive modes immediately after unzip; Caddy read/traverse ACL on `public/` only; installer limited to a trusted client until the lock exists; temporary PHP-FPM write on `config/` with modes and SELinux labels restored afterward; absolute `update.privileged_root`; readiness and verification sudoers patterns instead of an argument wildcard; two ondemand PHP-FPM workers on a 1 GB VPS; PHP version exposure disabled.
+
+### Notes
+- Owner accepted a clean ZIP deployment on Oracle Cloud Always Free (AlmaLinux 10.3, PHP 8.5.13, Caddy 2.10.2, SQLite 3.46.1, SELinux Enforcing, public HTTPS, separate deploy and PHP-FPM identities, schema 5). Accepted checks: ZIP deploy, artifact and package SHA-256, installer and administrator login, configuration and runtime filesystem isolation, SQLite integrity, no observed AVC denials during tested operations, updater provisioning, runtime readiness, health check 8/8, restricted sudoers, and HTTP protection of config and storage.
+- Resource figures from that host (949 MiB RAM, 476 MiB available after install, 1.7 MiB swap, about 1.8 MiB application footprint) are a baseline, not a production sizing requirement.
+- Online updates stay disabled by default.
+- Not manually passed, by owner decision: two consecutive Apply → Rollback cycles, automatic rollback after post-mutation health failure, and crash recovery after interrupted mutation. Those paths have automated regression coverage only.
+- MariaDB updater apply/rollback stays gated.
 
 ## 0.1.0-alpha.2 — 2026-12-02
 

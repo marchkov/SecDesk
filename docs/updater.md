@@ -88,11 +88,12 @@ Sudoers content (from the example file):
 
 ```text
 Defaults:secdesk-deploy !requiretty
-Cmnd_Alias SECDESK_HEALTH = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php *
-secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH
+Cmnd_Alias SECDESK_HEALTH_READY = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php --ready /opt/secdesk secdesk-www
+Cmnd_Alias SECDESK_HEALTH_VERIFY = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php /opt/secdesk [0-9A-Za-z.+_-]* [0-9]* secdesk-www
+secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH_READY, SECDESK_HEALTH_VERIFY
 ```
 
-This is **not** unrestricted sudo: only that absolute PHP + that health-check.php as `secdesk-www`.
+Readiness is an exact command. Verification allows one version token and one numeric schema between the application root and the runtime user. Do not end the script path with `*`: that wildcard accepts arbitrary extra arguments. On AlmaLinux set `update.privileged_root` to the absolute path `/opt/secdesk/var/secdesk-update` (no `..` segment). Sudo globs still treat `*` as any characters, including spaces, so confirm `sudo -l -U secdesk-deploy` shows only these two aliases.
 
 ### Deployment containment (aaPanel / shared parents)
 

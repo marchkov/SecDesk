@@ -71,7 +71,7 @@ sudo -u secdesk-deploy cp -a /tmp/SecDesk-<version>/. /opt/secdesk/
 rm -rf /tmp/SecDesk-<version>
 ```
 
-Use `unzip` (the release ZIP is a normal archive with forward-slash names). Do not use a Windows `Compress-Archive` build.
+Use `unzip` (the release ZIP is a normal archive with forward-slash names). Do not use a Windows `Compress-Archive` build. Apply the restrictive modes in the next block immediately after extraction, before Caddy or PHP-FPM is pointed at the tree. The ZIP itself is not a permission policy.
 
 Ownership and modes (deploy owner, runtime group, no world access):
 
@@ -87,6 +87,14 @@ install -d -o secdesk-deploy -g secdesk-www -m 2750 /opt/secdesk/var
 ```
 
 Code and `config/` stay group-readable, not group-writable. `storage/` is the runtime-writable area (setgid `2770`). `var/secdesk-update/recovery/` is tightened to `0700` / `0600` by the updater and must not be group-readable.
+
+Caddy is not in group `secdesk-www`, so mode `0750` hides `public/` from it. Grant Caddy read and directory traversal on the public tree only, plus execute on the application root so it can reach that tree. Do not grant Caddy write, and do not grant it access to `config/`, `storage/`, or `var/`.
+
+```bash
+setfacl -m u:caddy:x /opt/secdesk
+setfacl -R -m u:caddy:rX /opt/secdesk/public
+setfacl -R -d -m u:caddy:rX /opt/secdesk/public
+```
 
 ## SELinux
 
@@ -115,10 +123,13 @@ listen.owner = secdesk-www
 listen.group = caddy
 listen.mode = 0660
 pm = ondemand
-pm.max_children = 8
+pm.max_children = 2
+pm.process_idle_timeout = 10s
 php_admin_value[open_basedir] = /opt/secdesk/:/tmp/
-php_admin_value[expose_php] = 0
+php_admin_value[expose_php] = Off
 ```
+
+On a 1 GB VPS use two ondemand workers, not a static or dynamic pool. Also set `expose_php = Off` in the main `php.ini` used by both CLI and FPM so responses do not advertise the PHP version. Confirm with `curl -sI https://secdesk.example.com/login` that there is no `X-Powered-By` header.
 
 `open_basedir` must be the application root, not `public/` alone. PHP has to read `config/`, `vendor/`, `app/`, and write `storage/`. Reload, then confirm the socket group is `caddy` and the mode is `0660`.
 
@@ -135,6 +146,19 @@ systemctl reload php-fpm
 secdesk.example.com {
     root * /opt/secdesk/public
     encode gzip
+    header {
+        -Server
+    }
+    # Until the installer lock exists, answer /install only for a trusted client.
+    # Replace the placeholder with that client's address. Remove this matcher after install.
+    @install path /install*
+    handle @install {
+        @trusted remote_ip 198.51.100.10
+        handle @trusted {
+            php_fastcgi unix//run/php-fpm/secdesk.sock
+        }
+        respond 403
+    }
     php_fastcgi unix//run/php-fpm/secdesk.sock
     file_server
     log {
@@ -142,6 +166,8 @@ secdesk.example.com {
     }
 }
 ```
+
+`198.51.100.10` is documentation range TEST-NET-2. It is not a deployment address. The installer matcher is temporary: delete the `handle /install*` block after `storage/install/installed.lock` exists and reload Caddy. Do not leave the installer reachable from the whole Internet while `config/config.php` is still absent.
 
 `root` is `public/`. Caddy's `php_fastcgi` sets `HTTPS=on` for this HTTPS site and passes the client address as `REMOTE_ADDR`. SecDesk then keeps the default client-IP profile `direct` and an empty `trusted_proxies` list. After the first login, confirm the audit row shows the browser address. If it shows `127.0.0.1`, Caddy did not pass the client address: set `client_ip.profile` to `generic_proxy`, `trusted_proxies` to `127.0.0.1`, and `trusted_proxy_headers` to `X-Forwarded-For` only. Do not enable that profile while `REMOTE_ADDR` is already the browser.
 
@@ -158,7 +184,14 @@ HTTPS is required before the installer shows or accepts the setup token. Do not 
 sudo -u secdesk-deploy php /opt/secdesk/bin/generate-setup-token.php
 ```
 
-Open `https://secdesk.example.com/install`, paste the token once, and finish the wizard:
+PHP-FPM cannot create `config/config.php` while `config/` is mode `2750`. For the duration of the wizard only, let the runtime user write that directory and label it writable by httpd. Restore the restrictive mode and the content label as soon as the wizard finishes. Do not leave `config/` writable.
+
+```bash
+chmod 2770 /opt/secdesk/config
+chcon -t httpd_sys_rw_content_t /opt/secdesk/config
+```
+
+Open `https://secdesk.example.com/install` from the trusted client address, paste the token once, and finish the wizard:
 
 - Application URL: `https://secdesk.example.com`
 - Database: SQLite, path `/opt/secdesk/storage/database/secdesk.sqlite` (must stay under `storage/`)
@@ -174,7 +207,7 @@ In the written `config/config.php`, set the updater identities before the first 
     'channel' => 'alpha',
     'online_enabled' => false,
     'public_key_path' => __DIR__ . '/keys/secdesk-release.pub',
-    'privileged_root' => __DIR__ . '/../var/secdesk-update',
+    'privileged_root' => '/opt/secdesk/var/secdesk-update',
     'drain_seconds' => 15,
     'deploy_user' => 'secdesk-deploy',
     'runtime_user' => 'secdesk-www',
@@ -186,14 +219,18 @@ In the written `config/config.php`, set the updater identities before the first 
 
 `security.require_https` and `security.cookie_secure` stay true. `security.client_ip.profile` stays `direct` unless the audit check above proved PHP only sees loopback.
 
-Re-apply ownership after the wizard if the root shell created `config.php` as root:
+Set `update.privileged_root` to the absolute directory `/opt/secdesk/var/secdesk-update`. Do not leave a `..` segment in that value. `online_enabled` stays `false` until a public verification key is installed out of band.
+
+Immediately after the wizard, remove the temporary write grant and the installer source restriction:
 
 ```bash
-chown secdesk-deploy:secdesk-www /opt/secdesk/config/config.php /opt/secdesk/config
-chmod 0640 /opt/secdesk/config/config.php
+chown -R secdesk-deploy:secdesk-www /opt/secdesk/config
 chmod 2750 /opt/secdesk/config
+chmod 0640 /opt/secdesk/config/config.php
 restorecon -Rv /opt/secdesk/config /opt/secdesk/storage
 ```
+
+Then delete the Caddy `handle /install*` block and `systemctl reload caddy`. `config/` must again be group-readable and not writable by `secdesk-www`.
 
 ## Health-check sudoers
 
@@ -216,9 +253,12 @@ sudo -u secdesk-deploy php /opt/secdesk/bin/update.php provision
 sudo -u secdesk-deploy sudo -n -u secdesk-www -- /usr/bin/php \
   /opt/secdesk/var/secdesk-update/tools/health-check.php \
   --ready /opt/secdesk secdesk-www
+sudo -u secdesk-deploy sudo -n -u secdesk-www -- /usr/bin/php \
+  /opt/secdesk/var/secdesk-update/tools/health-check.php \
+  /opt/secdesk 0.1.0-alpha.3 5 secdesk-www
 ```
 
-Expect `ready: true` and the uid of `secdesk-www`. `provision` copies the recovery engine into `var/secdesk-update/tools/` and creates `writers.lock` mode `0640`. PHP-FPM reads that lock; it must not be able to write the privileged root. Ancestors of `/opt/secdesk` must not be writable by `secdesk-www` (a `0755` directory owned by the runtime user is rejected).
+The sudoers file allows those two argument shapes only: exact `--ready <app-root> <runtime-user>`, and `<app-root> <version-token> <schema-integer> <runtime-user>`. It must not end the script path with an unrestricted `*`. Expect `ready: true` and the uid of `secdesk-www` from the first command. The second command is the full runtime health check (8 checks on the accepted host, schema 5). `provision` copies the recovery engine into `var/secdesk-update/tools/` and creates `writers.lock` mode `0640`. PHP-FPM reads that lock; it must not be able to write the privileged root. Ancestors of `/opt/secdesk` must not be writable by `secdesk-www` (a `0755` directory owned by the runtime user is rejected).
 
 ## Checks before real use
 
@@ -230,4 +270,4 @@ Expect `ready: true` and the uid of `secdesk-www`. `provision` copies the recove
 - SQLite: `sudo -u secdesk-www php -r 'var_export((new PDO("sqlite:/opt/secdesk/storage/database/secdesk.sqlite"))->query("PRAGMA integrity_check")->fetchColumn());'` prints `ok`.
 - Login, then logout. The audit client address matches the browser.
 
-Updater UAT on this host is a separate disposable exercise (`docs/updater-uat.md`). Do not point UAT at this tree, and do not publish a GitHub Release from it.
+The clean-install procedure above was accepted on Oracle Cloud Always Free (AlmaLinux 10.3, PHP 8.5.13, Caddy 2.10.2, SQLite 3.46.1, SELinux Enforcing, public HTTPS). That acceptance covers deployment, installer, login, filesystem isolation, SQLite integrity, updater provisioning, runtime readiness, the 8/8 health check, the restricted sudoers file, and HTTP protection of config and storage. It does not cover Apply, Rollback, or crash recovery. Those remain disposable-tree exercises (`docs/updater-uat.md`). Do not publish a GitHub Release from the host, and do not deploy a release automatically.

@@ -18,10 +18,19 @@
 # Verify as secdesk-deploy (must print ready + runtime uid):
 #   sudo -n -u secdesk-www -- /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php \
 #     --ready /opt/secdesk secdesk-www
+#
+# Full verification (version token, then decimal schema, then runtime user):
+#   sudo -n -u secdesk-www -- /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php \
+#     /opt/secdesk 0.1.0-alpha.3 5 secdesk-www
+#
+# Do not use a trailing * on the script. That wildcard accepts arbitrary extra arguments.
 
 Defaults:secdesk-deploy !requiretty
 
-# EDIT these two absolute paths for the host:
-Cmnd_Alias SECDESK_HEALTH = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php *
+# EDIT the absolute PHP, privileged script, application root and runtime user.
+# Readiness is an exact command. Verification allows one version token and one
+# numeric schema version between the application root and the runtime user.
+Cmnd_Alias SECDESK_HEALTH_READY = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php --ready /opt/secdesk secdesk-www
+Cmnd_Alias SECDESK_HEALTH_VERIFY = /usr/bin/php /opt/secdesk/var/secdesk-update/tools/health-check.php /opt/secdesk [0-9A-Za-z.+_-]* [0-9]* secdesk-www
 
-secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH
+secdesk-deploy ALL=(secdesk-www) NOPASSWD: SECDESK_HEALTH_READY, SECDESK_HEALTH_VERIFY

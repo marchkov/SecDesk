@@ -1,12 +1,12 @@
 # Current status
 Date: 2026-12-03
-Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: rollback now restores the previous installed inventory (including absence) and ignores stale `previous_files` entries that the recovery archive does not contain. Disposable UAT fixtures add a signed health-failure package and a deterministic crash interrupt. AlmaLinux 10 clean-install procedure is documented. **Feature scope frozen.**
+Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** (PR #4).
+Latest focus: owner accepted the Oracle Cloud AlmaLinux deployment. Online updates stay disabled. Three updater mutation scenarios are excluded from this release gate.
 
 ## 0.1.0-alpha.2
-Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
+Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
 
-## 0.1.0-alpha.3 (not merged)
+## 0.1.0-alpha.3
 ### Implemented
 - Dual-identity deploy:runtime FS model (no world a+/0777; config 0640 group-read).
 - Ancestors effectively writable by runtime refused (owner/group/supplementary groups/ACL write; sticky `/tmp` exception).
@@ -22,22 +22,41 @@ Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
 - Introduced-file cleanup removes hidden release markers (e.g. `resources/update/.uat-release-marker`); never unlinks protected update tools.
 - Rollback, automatic rollback, and crash recovery restore `installed-inventory.json` from the recovery snapshot, or remove it when the file was absent. Stale snapshot and legacy `previous_files` entries are trusted only when `application.zip` restored matching bytes. Inventory publish is atomic and fail-closed. A `committing` crash publishes `incoming_files` before `succeeded`.
 - Disposable UAT: signed `0.1.0-alpha.4` success package, signed `0.1.0-alpha.5` post-mutation health-failure package, and `bin/uat-interrupt-apply.php` (waits for a real mutation phase and recovery point; not in the release ZIP).
-- Clean AlmaLinux 10 deployment procedure: `docs/deployment-almalinux.md` (Caddy, PHP-FPM 8.5, SQLite, SELinux enforcing, separate deploy/runtime users, release ZIP only).
+- Clean AlmaLinux 10 deployment procedure: `docs/deployment-almalinux.md`.
 
-### Verified
-- Linux CI on `6439eb695e474f97b53e8723ccee279130564d5c`, push and pull_request: Quality PHP 8.4 and PHP 8.5 each **OK (124 tests, 757 assertions)** with SQLite and MariaDB; PHPStan clean; Release package job succeeded.
-  - Push CI: https://github.com/marchkov/SecDesk/actions/runs/47061688980
-  - Pull request CI: https://github.com/marchkov/SecDesk/actions/runs/47061699682
-  - Push release package: https://github.com/marchkov/SecDesk/actions/runs/47061688881
-  - Pull request release package: https://github.com/marchkov/SecDesk/actions/runs/47061699623
-- Portable ZIP from pull_request run 47061699623: `SecDesk-0.1.0-alpha.3.zip` SHA-256 `563876b882bfd43843b024bbb5569458046860fc757b184d4ac620032a79049b` (matches the artifact `.sha256`).
-- This workstation is Windows. Privileged updater tests require directory mode 0750, which this PHP cannot create, so those assertions were not executed locally. The counts above are the Linux CI runs.
+### Accepted deployment
+Owner decision, 2026-12-03. Environment: AlmaLinux 10.3, x86_64, Oracle Cloud Always Free; PHP 8.5.13; Caddy 2.10.2; SQLite 3.46.1; SELinux Enforcing; public HTTPS with Let's Encrypt; separate deployment and PHP-FPM identities. The tree was installed from the GitHub Actions release ZIP. The host had no Git clone, Composer installation, or development tools.
 
-### Not done
-- Merge / publish
-- Owner AlmaLinux UAT of the inventory restore (re-provision, then the documented Apply → Rollback, health-failure, and crash procedures)
-- MariaDB updater verification on disposable host
-- 0.2.0 Nessus Import
+Accepted results:
+
+- Clean ZIP deployment: PASS.
+- Artifact and package SHA-256 verification: PASS.
+- Web installer and administrator login: PASS.
+- Configuration and runtime filesystem isolation: PASS.
+- SQLite integrity check: PASS.
+- SELinux Enforcing, no observed AVC denials during tested operations: PASS.
+- Updater provisioning: PASS.
+- Runtime readiness: PASS.
+- Full runtime health check: 8/8 PASS.
+- Restricted sudoers: PASS.
+- HTTP protected-resource checks: PASS.
+- Database schema version: 5.
+
+Resource baseline, not a production sizing requirement: total RAM 949 MiB; available RAM after installation 476 MiB; swap usage 1.7 MiB; application footprint approximately 1.8 MiB.
+
+The accepted procedure is in `docs/deployment-almalinux.md`: restrictive modes immediately after unzip; Caddy ACL on `public/` only; installer limited to a trusted client address until the lock exists; `config/` writable by PHP-FPM only during the wizard, then modes and SELinux labels restored; `update.privileged_root` is the absolute path `/opt/secdesk/var/secdesk-update`; sudoers allows the readiness command and the version-plus-schema verification command, not an unrestricted argument wildcard; two ondemand PHP-FPM workers on a 1 GB VPS; `expose_php` off. `update.online_enabled` stays false.
+
+### Excluded from this release gate
+By project owner decision, these additional manual Proxmox scenarios are not part of the alpha.3 gate and are not reported as manually passed. Automated regression coverage exists. Final manual infrastructure UAT on the latest HEAD was not completed:
+
+- Two consecutive Apply → Rollback cycles.
+- Automatic rollback after post-mutation health failure.
+- Crash recovery after interrupted mutation.
+
+MariaDB apply/rollback remains disabled until a disposable MariaDB verification. Online updates remain disabled by default.
+
+### Verified in CI
+Final HEAD CI (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable release package) is recorded in the release commit before merge.
 
 ## Next
-Owner AlmaLinux UAT on a disposable tree: re-run `php bin/update.php provision` so privileged tools match this HEAD, then repeat two Apply → Rollback cycles of the same signed package and the documented health-failure and crash-recovery procedures in `docs/updater-uat.md`. Confirm `installed-inventory.json` returns to absence (fresh alpha.3) and both markers are removed each time. Do not merge/publish. Do not start Nessus. After owner UAT, the next milestone is Nessus Import.
+Publish pre-release `v0.1.0-alpha.3` from merged `main`. Do not deploy it automatically. The following stage is `feature/nessus-import`, target `v0.2.0-alpha.1`: an implementation plan only, until the project owner reviews it. Do not commit real vulnerability reports or institutional infrastructure data.
