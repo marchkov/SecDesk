@@ -27,7 +27,11 @@ final class FilesystemMetadata
         $out = [];
         foreach (self::CODE_TOP as $top) {
             $absolute = $projectRoot . '/' . $top;
-            if ($top === 'vendor' && is_dir($absolute) && !is_link($absolute)) {
+            if ($top === 'vendor') {
+                // Harness may symlink/junction vendor — skip (not a production layout).
+                if (is_link($absolute) || !is_dir($absolute)) {
+                    continue;
+                }
                 // Full vendor trees are huge; capture the directory + autoload entrypoints only.
                 // Restored vendor files without map entries get dual-identity defaults (0640 + runtime group).
                 $out['vendor'] = $this->captureOne($absolute, true);

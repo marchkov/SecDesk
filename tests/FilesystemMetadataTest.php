@@ -65,7 +65,8 @@ final class FilesystemMetadataTest extends TestCase
         $this->assertArrayHasKey('public/index.php', $map);
         $this->assertArrayHasKey('config/config.php', $map);
         $this->assertFalse($map['public/index.php']['is_dir']);
-        if (is_dir($root . '/vendor')) {
+        // FoundationHarness often junctions/symlinks vendor; scoped capture applies to real trees only.
+        if (is_dir($root . '/vendor') && !is_link($root . '/vendor')) {
             $this->assertArrayHasKey('vendor', $map);
             $this->assertTrue($map['vendor']['is_dir']);
             // Must not enumerate every package file (CI timeout / recovery-point bloat).
@@ -76,6 +77,8 @@ final class FilesystemMetadataTest extends TestCase
                 }
             }
             $this->assertLessThanOrEqual(8, $vendorFileEntries);
+        } else {
+            $this->assertArrayNotHasKey('vendor', $map);
         }
 
         // Simulate umask damage after zip extract.
