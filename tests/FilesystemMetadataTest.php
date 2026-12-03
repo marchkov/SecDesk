@@ -65,6 +65,18 @@ final class FilesystemMetadataTest extends TestCase
         $this->assertArrayHasKey('public/index.php', $map);
         $this->assertArrayHasKey('config/config.php', $map);
         $this->assertFalse($map['public/index.php']['is_dir']);
+        if (is_dir($root . '/vendor')) {
+            $this->assertArrayHasKey('vendor', $map);
+            $this->assertTrue($map['vendor']['is_dir']);
+            // Must not enumerate every package file (CI timeout / recovery-point bloat).
+            $vendorFileEntries = 0;
+            foreach (array_keys($map) as $rel) {
+                if (is_string($rel) && str_starts_with($rel, 'vendor/') && empty($map[$rel]['is_dir'])) {
+                    $vendorFileEntries++;
+                }
+            }
+            $this->assertLessThanOrEqual(8, $vendorFileEntries);
+        }
 
         // Simulate umask damage after zip extract.
         $index = $root . '/public/index.php';
@@ -196,11 +208,13 @@ final class FilesystemMetadataTest extends TestCase
         $harness = $this->harness;
         $this->assertNotNull($harness);
         $root = $harness->root();
-        // FoundationHarness already creates public/; recreate only if absent.
-        if (!is_dir($root . '/public')) {
-            mkdir($root . '/public', 0755, true);
+        $public = $root . '/public';
+        // FoundationHarness already seeds public/; create only when missing (no mkdir warning).
+        if (!is_dir($public) && !mkdir($public, 0755, true) && !is_dir($public)) {
+            $this->fail('Unable to create public directory for ACL test');
         }
-        $index = $root . '/public/index.php';
+        $this->assertDirectoryExists($public);
+        $index = $public . '/index.php';
         file_put_contents($index, "<?php\n");
         chmod($index, 0640);
         $aclUser = getenv('SECDESK_TEST_ACL_USER') ?: (function_exists('posix_getpwuid')
@@ -241,11 +255,13 @@ final class FilesystemMetadataTest extends TestCase
         $harness = $this->harness;
         $this->assertNotNull($harness);
         $root = $harness->root();
-        // FoundationHarness already creates public/; recreate only if absent.
-        if (!is_dir($root . '/public')) {
-            mkdir($root . '/public', 0755, true);
+        $public = $root . '/public';
+        // FoundationHarness already seeds public/; create only when missing (no mkdir warning).
+        if (!is_dir($public) && !mkdir($public, 0755, true) && !is_dir($public)) {
+            $this->fail('Unable to create public directory for chmod-failure test');
         }
-        file_put_contents($root . '/public/index.php', "<?php\n");
+        $this->assertDirectoryExists($public);
+        file_put_contents($public . '/index.php', "<?php\n");
         $meta = new FilesystemMetadata();
         $this->expectException(\RuntimeException::class);
         $euid = function_exists('posix_geteuid') ? (int) posix_geteuid() : -1;

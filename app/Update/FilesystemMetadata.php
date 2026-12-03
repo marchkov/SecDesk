@@ -27,6 +27,18 @@ final class FilesystemMetadata
         $out = [];
         foreach (self::CODE_TOP as $top) {
             $absolute = $projectRoot . '/' . $top;
+            if ($top === 'vendor' && is_dir($absolute) && !is_link($absolute)) {
+                // Full vendor trees are huge; capture the directory + autoload entrypoints only.
+                // Restored vendor files without map entries get dual-identity defaults (0640 + runtime group).
+                $out['vendor'] = $this->captureOne($absolute, true);
+                foreach (['vendor/autoload.php', 'vendor/composer/autoload_real.php'] as $rel) {
+                    $path = $projectRoot . '/' . $rel;
+                    if (is_file($path) && !is_link($path)) {
+                        $out[$rel] = $this->captureOne($path, false);
+                    }
+                }
+                continue;
+            }
             if (is_dir($absolute) || is_file($absolute)) {
                 $this->capturePathRecursive($projectRoot, $absolute, $out);
             }

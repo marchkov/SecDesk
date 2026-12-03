@@ -203,7 +203,7 @@ Unreadable **persistent** files fail closed with a diagnostic (no silent skip). 
 
 ## Rollback filesystem metadata and verification
 
-Recovery points store `fs_metadata` (mode incl. setgid, uid/gid, POSIX ACLs via `getfacl`/`setfacl` when present) for managed trees. Restore applies metadata with fail-closed `chmod`/`chgrp`/`setfacl` verification before success. Missing entries fall back to dual-identity defaults (`0640`/`0750` code deploy:runtime, `0660`/`2770` storage) — never blanket `0644`/`0777`.
+Recovery points store `fs_metadata` (mode incl. setgid, uid/gid, POSIX ACLs via `getfacl`/`setfacl` when present) for managed trees. `vendor/` stores the directory plus autoload entrypoints only; other restored vendor files use dual-identity defaults. Restore applies metadata with fail-closed `chmod`/`chgrp`/`setfacl` verification before success. Missing entries fall back to dual-identity defaults (`0640`/`0750` code deploy:runtime, `0660`/`2770` storage) — never blanket `0644`/`0777`.
 
 Manual rollback, automatic rollback, and standalone `recover` **must** pass `tools/health-check.php` as `update.runtime_user` (scoped sudo / runner) before reporting `rolled_back`. On failure: keep maintenance enabled, journal phase `manual_recovery`, nonzero CLI exit, recovery point retained.
 
