@@ -18,7 +18,7 @@ declare(strict_types=1);
         <p><?= $e($t('hosts.none')) ?></p>
     <?php else: ?>
         <table class="table">
-            <thead>
+            <thead class="sd-sticky-head">
             <tr>
                 <th><?= $e($t('hosts.hostname')) ?></th>
                 <th><?= $e($t('hosts.addresses')) ?></th>
@@ -43,6 +43,6 @@ declare(strict_types=1);
             <?php endforeach; ?>
             </tbody>
         </table>
-        <p><?= $e($t('findings.page')) ?> <?= $e((string) $pageData['page']) ?> / <?= $e((string) $pageData['pages']) ?></p>
+        <?php $pageAction = '/hosts'; require __DIR__ . '/../partials/pagination.php'; ?>
     <?php endif; ?>
 </div>

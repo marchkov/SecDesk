@@ -323,7 +323,7 @@ final class Application
         $auth = new AuthController($this->auth(), $this->csrf(), $this->view(), $this->translator());
         $read = new VulnerabilityReadRepository($this->pdo());
         $dashboard = new DashboardController($this->view(), $this->gate(), $this->auth(), $read);
-        $inventory = new InventoryController($read, $this->view(), $this->gate(), $this->auth(), $this->translator());
+        $inventory = new InventoryController($read, $this->view(), $this->gate(), $this->auth(), $this->translator(), $this->users());
         $import = new ImportController(
             $this->root,
             $this->pdo(),
@@ -333,7 +333,8 @@ final class Application
             $this->auth(),
             $this->csrf(),
             $this->view(),
-            $this->translator()
+            $this->translator(),
+            $this->settings()
         );
         $users = new UsersController(
             $this->users(),
@@ -364,7 +365,7 @@ final class Application
             $this->view(),
             $this->translator()
         );
-        $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator());
+        $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator(), $this->users());
         $updates = new UpdatesController(
             $this->config,
             $this->root,

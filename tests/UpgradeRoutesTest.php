@@ -71,6 +71,8 @@ final class UpgradeRoutesTest extends TestCase
         $files = [
             $root . '/database/sqlite/migrations/006_nessus_import.php',
             $root . '/database/mariadb/migrations/006_nessus_import.php',
+            $root . '/database/sqlite/migrations/007_page_size.php',
+            $root . '/database/mariadb/migrations/007_page_size.php',
         ];
         $stash = [];
         foreach ($files as $file) {
@@ -101,8 +103,8 @@ final class UpgradeRoutesTest extends TestCase
     {
         $manager = MigrationManager::fromProjectRoot($this->harness->root());
         $applied = $manager->applyPending($pdo, $driver);
-        $this->assertSame([6], $applied);
-        $this->assertSame(6, $manager->currentVersion($pdo));
+        $this->assertSame([6, 7], $applied);
+        $this->assertSame(7, $manager->currentVersion($pdo));
 
         $app = new Application($this->harness->root());
         $anonymous = $app->handle($this->request('GET', '/networks'));

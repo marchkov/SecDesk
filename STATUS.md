@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-03
 Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: MIT licensing applied on the Nessus branch for PR #5. It is not merged, published, or deployed.
+Latest focus: functional fixes and UI improvements for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Not merged, published, or deployed.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
@@ -84,7 +84,12 @@ Navigation is grouped: primary vulnerability sections, an Administration menu, a
 
 Local check after the fix, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `UpgradeRoutesTest` and the SQLite Nessus UI case passed. The MariaDB upgrade case was skipped because MariaDB is not configured here. The POSIX umask directory test was skipped because this host is Windows. A disposable server confirmed the five routes return HTTP 200 for an administrator, the Czech dark navigation, the light English navigation, and the collapsed menu at 390px without horizontal overflow.
 
-Linux CI on `52abf2f` failed Quality because that umask test used the already-copied `app/Views/networks` path, so `mkdir` never created a `0700` directory. The test now uses a fresh probe path. Linux CI on `6365454` then passed for PHP 8.4 and PHP 8.5, SQLite and MariaDB, and the portable ZIP build: https://github.com/marchkov/SecDesk/actions/runs/47111991937. Not merged and not published.
+Linux CI on `52abf2f` failed Quality because that umask test used the already-copied `app/Views/networks` path, so `mkdir` never created a `0700` directory. The test now uses a fresh probe path. Linux CI on `6365454` then passed for PHP 8.4 and PHP 8.5, SQLite and MariaDB, and the portable ZIP build: https://github.com/marchkov/SecDesk/actions/runs/47111991937. Commit `2998148` also passed: https://github.com/marchkov/SecDesk/actions/runs/47113264818. Not merged and not published.
+
+### Functional fixes
+Scan Start Date, including `2026/11/5 2:57 EST (UTC -05:00)`, becomes `2026-11-05 07:57:00` UTC and `2026-11-05 08:57` in Europe/Prague. Conflicting and invalid dates are rejected. The import page uses a drop zone and native date/time fields in the application timezone. Database timestamps stay UTC. Duplicate-only batches are Skipped. The default batch size is 100 files, capped by PHP `max_file_uploads`, `upload_max_filesize`, and `post_max_size`. Administration → Settings → Import stores the limits. Lists use SQL pagination, default 50 rows. The navigation bar is sticky. Icons are local Lucide SVGs. The dashboard adds severity colors and two charts from the existing counts.
+
+Local check, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `NessusTimeTest`, `FunctionalFixesTest`, `NessusImportTest`, `MigrationManagerTest`, `UpgradeRoutesTest`, and `FoundationHttpTest` passed on SQLite (227 assertions). MariaDB cases were skipped because MariaDB is not configured here. The full SQLite group still fails the known Windows updater directory-mode errors. A disposable server confirmed the Czech dark dashboard, English light theme, import drop zone, settings, severity filter, sticky navigation, page 2 of networks (`26–45 of 45`), the Administration menu, and a 390px layout without horizontal overflow. The local PHP development binary advertises 20 files and 2 MB because those are its `max_file_uploads` and `upload_max_filesize` values. The screenshot tool could not present a browser frame, so theme images are not attached.
 
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.

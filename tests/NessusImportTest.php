@@ -155,6 +155,7 @@ final class NessusImportTest extends TestCase
         $duplicate = $service->stage($userId, [$this->upload($vlanA, 'scan-VLAN195_export.csv')], '192.0.2.10');
         $dup = $service->accept($userId, $duplicate, ['retain_original' => '0'], '192.0.2.10');
         $this->assertSame('duplicate', $dup['files'][0]['status']);
+        $this->assertSame('skipped', $dup['status']);
 
         $mixed = $service->stage($userId, [
             $this->upload($this->csv('ok.csv', $this->rows('192.0.2.30', 'Low', '', '2026-05-01 10:00:00', 'ok')), 'ok.csv'),
@@ -164,7 +165,7 @@ final class NessusImportTest extends TestCase
             ),
         ], '192.0.2.10');
         $partial = $service->accept($userId, $mixed, ['retain_original' => '0'], '192.0.2.10');
-        $this->assertSame('partial_failure', $partial['status']);
+        $this->assertSame('partial', $partial['status']);
         $this->assertSame(1, (int) $this->column($pdo, "SELECT COUNT(*) FROM assets WHERE display_name = '192.0.2.30'"));
         $this->assertSame(0, (int) $this->column($pdo, "SELECT COUNT(*) FROM assets WHERE hostname_key = 'host-c.example.test'"));
 
@@ -173,6 +174,8 @@ final class NessusImportTest extends TestCase
         $noTimeFile = $this->onlyFileId($pdo, $noTimeToken);
         $rejected = $service->accept($userId, $noTimeToken, ['retain_original' => '0'], '192.0.2.10');
         $this->assertSame('failed', $rejected['status']);
+        $this->assertTrue($rejected['retryable']);
+        $service->previewFor($userId, $noTimeToken);
         $confirmedToken = $service->stage($userId, [$this->upload($noTime, 'notime.csv')], '192.0.2.10');
         $confirmedFile = $this->onlyFileId($pdo, $confirmedToken);
         $confirmed = $service->accept($userId, $confirmedToken, [

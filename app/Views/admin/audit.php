@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
-/** @var list<array<string, mixed>> $entries */
+/** @var array<string, mixed> $pageData */
+/** @var array<string, mixed> $pageQuery */
+$entries = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
 ?>
 <div class="sd-card">
     <h1 class="h3"><?= $e($t('audit.title')) ?></h1>
     <div class="table-responsive">
         <table class="table table-sm">
-            <thead>
+            <thead class="sd-sticky-head">
             <tr>
                 <th>UTC</th>
                 <th>Actor</th>
@@ -32,4 +34,5 @@ declare(strict_types=1);
             </tbody>
         </table>
     </div>
+    <?php $pageAction = '/admin/audit'; require __DIR__ . '/../partials/pagination.php'; ?>
 </div>

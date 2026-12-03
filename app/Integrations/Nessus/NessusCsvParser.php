@@ -67,13 +67,16 @@ final class NessusCsvParser
             }
             $hosts[$hostKey]['rows']++;
         });
+        $meta = $this->finalizeMeta($meta);
         if ($meta['unknown_risk'] > 0) {
             $warnings[] = 'unknown_risk';
         }
         if ($meta['truncated_fields'] > 0) {
             $warnings[] = 'field_truncated';
         }
-        if ($meta['scan_started_at'] === null) {
+        if ($meta['conflict']) {
+            $warnings[] = 'conflicting_scan_time';
+        } elseif ($meta['scan_started_at'] === null) {
             $warnings[] = 'missing_scan_time';
         }
         return [
@@ -112,10 +115,11 @@ final class NessusCsvParser
      */
     public function collectMeta(string $path, ImportLimits $limits, string $fallbackNetwork): array
     {
-        $meta = $this->emptyMeta();
+        $meta = $this->finalizeMeta($this->emptyMeta());
         $this->read($path, $limits, $fallbackNetwork, function (array $row) use (&$meta): void {
             $this->absorbMeta($row, $meta);
         });
+        $meta = $this->finalizeMeta($meta);
         return [
             'scan_name' => $meta['scan_name'],
             'scan_started_at' => $meta['scan_started_at'],
@@ -238,7 +242,7 @@ final class NessusCsvParser
         $score = $this->cell($data, $map, 'cvss v2.0 base score', $limits);
         $cvss = $score === '' ? null : $score;
         $hostStart = $this->firstCell($data, $map, ['host start', 'host start time'], $limits);
-        $observed = $this->parseTime($hostStart);
+        $observed = NessusScanTime::parse($hostStart);
         $output = $this->cell($data, $map, 'plugin output', $limits);
         $truncated = strlen($output) >= $limits->maxFieldChars;
         return [
@@ -269,7 +273,7 @@ final class NessusCsvParser
 
     /**
      * @param array<string,mixed> $row
-     * @param array{scan_name:?string,scan_started_at:?string,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int} $meta
+     * @param array{scan_name:?string,scan_started_at:?string,scan_start_values:list<string>,conflict:bool,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int} $meta
      */
     private function absorbMeta(array $row, array &$meta): void
     {
@@ -294,8 +298,8 @@ final class NessusCsvParser
             $value = trim($match[2]);
             if ($key === 'scan name' && $meta['scan_name'] === null) {
                 $meta['scan_name'] = $value;
-            } elseif (in_array($key, ['scan start', 'scan start time', 'scan time'], true) && $meta['scan_started_at'] === null) {
-                $meta['scan_started_at'] = $this->parseTime($value);
+            } elseif (in_array($key, ['scan start', 'scan start time', 'scan start date', 'scan time'], true)) {
+                $meta['scan_start_values'][] = $value;
             } elseif ($key === 'scan policy' && $meta['policy'] === null) {
                 $meta['policy'] = $value;
             } elseif (in_array($key, ['scanner name', 'scanner ip'], true) && $meta['scanner'] === null) {
@@ -305,13 +309,15 @@ final class NessusCsvParser
     }
 
     /**
-     * @return array{scan_name:?string,scan_started_at:?string,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int}
+     * @return array{scan_name:?string,scan_started_at:?string,scan_start_values:list<string>,conflict:bool,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int}
      */
     private function emptyMeta(): array
     {
         return [
             'scan_name' => null,
             'scan_started_at' => null,
+            'scan_start_values' => [],
+            'conflict' => false,
             'policy' => null,
             'scanner' => null,
             'metadata_text' => null,
@@ -400,23 +406,16 @@ final class NessusCsvParser
         return array_values($found);
     }
 
-    private function parseTime(string $raw): ?string
+    /**
+     * @param array{scan_name:?string,scan_started_at:?string,scan_start_values:list<string>,conflict:bool,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int} $meta
+     * @return array{scan_name:?string,scan_started_at:?string,scan_start_values:list<string>,conflict:bool,policy:?string,scanner:?string,metadata_text:?string,unknown_risk:int,truncated_fields:int}
+     */
+    private function finalizeMeta(array $meta): array
     {
-        $raw = trim($raw);
-        if ($raw === '') {
-            return null;
-        }
-        $formats = ['Y-m-d H:i:s', 'Y-m-d\TH:i:s', 'Y/m/d H:i:s', 'D M d H:i:s Y', 'M d, Y H:i:s'];
-        foreach ($formats as $format) {
-            $parsed = \DateTimeImmutable::createFromFormat($format, $raw, new \DateTimeZone('UTC'));
-            if ($parsed instanceof \DateTimeImmutable) {
-                return $parsed->format('Y-m-d H:i:s');
-            }
-        }
-        $stamp = strtotime($raw . ' UTC');
-        if ($stamp === false) {
-            return null;
-        }
-        return gmdate('Y-m-d H:i:s', $stamp);
+        $resolved = NessusScanTime::resolve($meta['scan_start_values']);
+        $meta['scan_started_at'] = $resolved['utc'];
+        $meta['conflict'] = $resolved['conflict'];
+
+        return $meta;
     }
 }

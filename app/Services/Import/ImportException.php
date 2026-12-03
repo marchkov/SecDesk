@@ -11,6 +11,7 @@ final class ImportException extends RuntimeException
     public function __construct(
         public readonly string $errorCode,
         string $message,
+        public readonly ?int $relatedId = null,
     ) {
         parent::__construct($message);
     }

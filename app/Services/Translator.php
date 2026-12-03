@@ -47,8 +47,10 @@ final class Translator
     public function get(string $key, array $replace = []): string
     {
         $text = $this->lines[$key] ?? $key;
-        foreach ($replace as $search => $value) {
-            $text = str_replace(':' . $search, (string) $value, $text);
+        $keys = array_keys($replace);
+        usort($keys, static fn (string $left, string $right): int => strlen($right) <=> strlen($left));
+        foreach ($keys as $search) {
+            $text = str_replace(':' . $search, (string) $replace[$search], $text);
         }
         return $text;
     }

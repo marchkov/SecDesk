@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
-/** @var list<array<string, mixed>> $networks */
+/** @var array<string, mixed> $pageData */
+/** @var array<string, mixed> $pageQuery */
+$networks = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
 ?>
 <div class="sd-card">
     <h1 class="h3"><?= $e($t('networks.title')) ?></h1>
@@ -12,7 +14,7 @@ declare(strict_types=1);
         <p><?= $e($t('networks.none')) ?></p>
     <?php else: ?>
         <table class="table">
-            <thead>
+            <thead class="sd-sticky-head">
             <tr>
                 <th><?= $e($t('networks.title')) ?></th>
                 <th><?= $e($t('networks.vlan')) ?></th>
@@ -33,5 +35,6 @@ declare(strict_types=1);
             <?php endforeach; ?>
             </tbody>
         </table>
+        <?php $pageAction = '/networks'; require __DIR__ . '/../partials/pagination.php'; ?>
     <?php endif; ?>
 </div>

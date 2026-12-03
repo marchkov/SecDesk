@@ -4,12 +4,16 @@
 
 ### Added
 - Nessus CSV import for v0.2.0-alpha.1: multi-file upload, per-file preview, VLAN suggestion, and one transaction per accepted file.
+- Import recognizes `Scan Start Date`, including a numeric UTC offset, and shows that time in the application timezone.
+- Administration → Settings → Import exposes batch, size, row, host, and preview limits. The import page shows the effective PHP-capped values.
+- Drag-and-drop CSV selection, native date and time fields, sticky navigation, local Lucide icons, dashboard severity and network charts, and shared table pagination.
 - Dashboard, Networks, Hosts, Vulnerabilities, and Scans views with severity counts, filters, and finding history.
 - Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations.
 - MIT License for SecDesk (`LICENSE`), Bootstrap vendor license file, and `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE`.
 
 ### Changed
 - `composer.json` license is MIT. README documents the license and third-party notices.
+- The default import batch size is 100 files. Duplicate-only batches are Skipped. A mix of imported files and duplicates is Completed with skipped files. The application timezone defaults to Europe/Prague. Database timestamps stay UTC.
 - Main navigation uses a 95% bar: Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import stay primary. Users, Settings, Database, Updates, and Audit are under Administration. Profile and Logout are under the user menu. Language, theme, the active section, and a collapsed menu are preserved.
 - An upgrade creates or repairs new directories so the runtime user can traverse them. `mkdir` no longer leaves umask `0700` directories, and enforcing SELinux copies the parent label onto those paths.
 

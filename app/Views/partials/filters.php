@@ -11,6 +11,9 @@ $filter = is_array($filter ?? null) ? $filter : [];
 $networkOptions = is_array($networkOptions ?? null) ? $networkOptions : [];
 ?>
 <form method="get" action="<?= $e($action) ?>" class="row g-2 align-items-end mb-3">
+    <?php if (!empty($filter['per_page'])): ?>
+        <input type="hidden" name="per_page" value="<?= $e((string) $filter['per_page']) ?>">
+    <?php endif; ?>
     <div class="col-md-2">
         <label class="form-label" for="filter-from"><?= $e($t('filter.from')) ?></label>
         <input class="form-control" id="filter-from" type="date" name="from" value="<?= $e((string) ($filter['from'] ?? '')) ?>">

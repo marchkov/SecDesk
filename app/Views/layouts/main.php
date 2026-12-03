@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use SecDesk\Support\Icon;
 use SecDesk\Support\Locale;
 use SecDesk\Support\Theme;
 
@@ -52,25 +53,25 @@ if (is_array($authUser)) {
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
-<nav class="navbar navbar-expand-lg bg-body-tertiary border-bottom mb-4">
+<nav class="navbar navbar-expand-lg sticky-top bg-body-tertiary border-bottom mb-4">
     <div class="sd-navbar">
-        <a class="navbar-brand" href="/dashboard"><?= $e($t('app.name')) ?></a>
+        <a class="navbar-brand" href="/dashboard"><?= Icon::render('shield-check') ?><?= $e($t('app.name')) ?></a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sd-nav" aria-controls="sd-nav" aria-expanded="false" aria-label="<?= $e($t('nav.menu')) ?>">
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="sd-nav">
             <ul class="navbar-nav me-auto">
                 <li class="nav-item">
-                    <a class="nav-link<?= $navClass('/dashboard') ?>" href="/dashboard"<?= $sectionActive('/dashboard') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.dashboard')) ?></a>
+                    <a class="nav-link<?= $navClass('/dashboard') ?>" href="/dashboard"<?= $sectionActive('/dashboard') ? ' aria-current="page"' : '' ?>><?= Icon::render('layout-dashboard') ?><?= $e($t('nav.dashboard')) ?></a>
                 </li>
                 <?php if ($canReadFindings): ?>
-                    <li class="nav-item"><a class="nav-link<?= $navClass('/networks') ?>" href="/networks"<?= $sectionActive('/networks') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.networks')) ?></a></li>
-                    <li class="nav-item"><a class="nav-link<?= $navClass('/hosts') ?>" href="/hosts"<?= $sectionActive('/hosts') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.hosts')) ?></a></li>
-                    <li class="nav-item"><a class="nav-link<?= $navClass('/vulnerabilities') ?>" href="/vulnerabilities"<?= $sectionActive('/vulnerabilities') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.vulnerabilities')) ?></a></li>
-                    <li class="nav-item"><a class="nav-link<?= $navClass('/scans') ?>" href="/scans"<?= $sectionActive('/scans') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.scans')) ?></a></li>
+                    <li class="nav-item"><a class="nav-link<?= $navClass('/networks') ?>" href="/networks"<?= $sectionActive('/networks') ? ' aria-current="page"' : '' ?>><?= Icon::render('network') ?><?= $e($t('nav.networks')) ?></a></li>
+                    <li class="nav-item"><a class="nav-link<?= $navClass('/hosts') ?>" href="/hosts"<?= $sectionActive('/hosts') ? ' aria-current="page"' : '' ?>><?= Icon::render('server') ?><?= $e($t('nav.hosts')) ?></a></li>
+                    <li class="nav-item"><a class="nav-link<?= $navClass('/vulnerabilities') ?>" href="/vulnerabilities"<?= $sectionActive('/vulnerabilities') ? ' aria-current="page"' : '' ?>><?= Icon::render('shield-alert') ?><?= $e($t('nav.vulnerabilities')) ?></a></li>
+                    <li class="nav-item"><a class="nav-link<?= $navClass('/scans') ?>" href="/scans"<?= $sectionActive('/scans') ? ' aria-current="page"' : '' ?>><?= Icon::render('scan-line') ?><?= $e($t('nav.scans')) ?></a></li>
                 <?php endif; ?>
                 <?php if ($canImport): ?>
-                    <li class="nav-item"><a class="nav-link<?= $navClass('/import') ?>" href="/import"<?= $sectionActive('/import') ? ' aria-current="page"' : '' ?>><?= $e($t('nav.import')) ?></a></li>
+                    <li class="nav-item"><a class="nav-link<?= $navClass('/import') ?>" href="/import"<?= $sectionActive('/import') ? ' aria-current="page"' : '' ?>><?= Icon::render('upload') ?><?= $e($t('nav.import')) ?></a></li>
                 <?php endif; ?>
             </ul>
             <ul class="navbar-nav align-items-lg-center">
@@ -78,7 +79,7 @@ if (is_array($authUser)) {
                 <li class="nav-item d-flex align-items-center px-lg-2 py-1"><?php require __DIR__ . '/../partials/theme-switcher.php'; ?></li>
                 <?php if ($isAdmin): ?>
                     <li class="nav-item dropdown">
-                        <button class="nav-link dropdown-toggle<?= $adminActive ? ' active' : '' ?>" type="button" data-bs-toggle="dropdown" aria-expanded="false"><?= $e($t('nav.admin')) ?></button>
+                        <button class="nav-link dropdown-toggle<?= $adminActive ? ' active' : '' ?>" type="button" data-bs-toggle="dropdown" aria-expanded="false"><?= Icon::render('settings') ?><?= $e($t('nav.admin')) ?></button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li><a class="dropdown-item<?= $navClass('/admin/users') ?>" href="/admin/users"><?= $e($t('nav.users')) ?></a></li>
                             <li><a class="dropdown-item<?= $navClass('/admin/settings') ?>" href="/admin/settings"><?= $e($t('nav.settings')) ?></a></li>
@@ -89,7 +90,7 @@ if (is_array($authUser)) {
                     </li>
                 <?php endif; ?>
                 <li class="nav-item dropdown">
-                    <button class="nav-link dropdown-toggle<?= $sectionActive('/profile') ? ' active' : '' ?>" type="button" data-bs-toggle="dropdown" aria-expanded="false"><?= $e($userLabel) ?></button>
+                    <button class="nav-link dropdown-toggle<?= $sectionActive('/profile') ? ' active' : '' ?>" type="button" data-bs-toggle="dropdown" aria-expanded="false"><?= Icon::render('circle-user-round') ?><?= $e($userLabel) ?></button>
                     <ul class="dropdown-menu dropdown-menu-end">
                         <li><a class="dropdown-item<?= $navClass('/profile') ?>" href="/profile"><?= $e($t('nav.profile')) ?></a></li>
                         <li>

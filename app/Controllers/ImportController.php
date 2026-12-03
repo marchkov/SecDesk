@@ -12,6 +12,8 @@ use SecDesk\Authorization\Permission;
 use SecDesk\Http\Request;
 use SecDesk\Http\Response;
 use SecDesk\Repositories\AuditRepository;
+use SecDesk\Repositories\SettingsRepository;
+use SecDesk\Support\AppTime;
 use SecDesk\Services\Import\ImportException;
 use SecDesk\Services\Import\ImportLimits;
 use SecDesk\Services\Import\NessusImportService;
@@ -33,13 +35,17 @@ final class ImportController
         private readonly Csrf $csrf,
         private readonly View $view,
         private readonly Translator $translator,
+        private readonly ?SettingsRepository $settings = null,
     ) {
     }
 
     public function index(Request $request): Response
     {
         $this->requireImport();
-        return $this->page('import/index', $request, ['error' => null]);
+        return $this->page('import/index', $request, [
+            'error' => null,
+            'limits' => $this->limitView(),
+        ]);
     }
 
     public function stage(Request $request): Response
@@ -49,12 +55,21 @@ final class ImportController
         if ($this->postTooLarge($request)) {
             return $this->page('import/index', $request, [
                 'error' => $this->translator->get('import.err.limit_file'),
+                'limits' => $this->limitView(),
             ], 422);
         }
         try {
-            $token = $this->service()->stage((int) $user['id'], $this->uploads($request), $request->ip());
+            $token = $this->service()->stage(
+                (int) $user['id'],
+                $this->uploads($request),
+                $request->ip(),
+                (int) $request->bodyString('selected_count', '0')
+            );
         } catch (ImportException $e) {
-            return $this->page('import/index', $request, ['error' => $this->error($e)], 422);
+            return $this->page('import/index', $request, [
+                'error' => $this->error($e),
+                'limits' => $this->limitView(),
+            ], 422);
         }
         return Response::redirect('/import/' . $token);
     }
@@ -65,12 +80,16 @@ final class ImportController
         try {
             $loaded = $this->service()->previewFor((int) $user['id'], $token);
         } catch (ImportException $e) {
-            return $this->page('import/index', $request, ['error' => $this->error($e)], 404);
+            return $this->page('import/index', $request, [
+                'error' => $this->error($e),
+                'limits' => $this->limitView(),
+            ], 404);
         }
         return $this->page('import/preview', $request, [
             'token' => $token,
             'files' => $loaded['files'],
             'error' => null,
+            'timezone' => $this->timezone(),
         ]);
     }
 
@@ -78,10 +97,15 @@ final class ImportController
     {
         $user = $this->requireImport();
         $this->requireCsrf($request);
+        $body = $request->body();
+        $body['timezone'] = $this->timezone();
         try {
-            $result = $this->service()->accept((int) $user['id'], $token, $request->body(), $request->ip());
+            $result = $this->service()->accept((int) $user['id'], $token, $body, $request->ip());
         } catch (ImportException $e) {
-            return $this->page('import/index', $request, ['error' => $this->error($e)], 422);
+            return $this->previewAgain($request, $user, $token, $this->error($e));
+        }
+        if (!empty($result['retryable'])) {
+            return $this->previewAgain($request, $user, $token, $this->translator->get('import.retry'));
         }
         return Response::redirect('/scans?batch=' . $result['batch_id']);
     }
@@ -111,16 +135,75 @@ final class ImportController
         return new NessusImportService(
             $this->projectRoot,
             $this->pdo,
-            ImportLimits::fromConfig($this->config),
+            $this->limits(),
             audit: $this->audit,
         );
     }
 
+    private function limits(): ImportLimits
+    {
+        $settings = $this->settings?->all() ?? [];
+
+        return ImportLimits::effective($this->config, $settings);
+    }
+
+    private function timezone(): string
+    {
+        return AppTime::normalizeZone($this->settings?->get('app.timezone', AppTime::DEFAULT_ZONE));
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    private function previewAgain(Request $request, array $user, string $token, string $error): Response
+    {
+        try {
+            $loaded = $this->service()->previewFor((int) $user['id'], $token);
+        } catch (ImportException $e) {
+            return $this->page('import/index', $request, [
+                'error' => $this->error($e),
+                'limits' => $this->limitView(),
+            ], 422);
+        }
+
+        return $this->page('import/preview', $request, [
+            'token' => $token,
+            'files' => $loaded['files'],
+            'error' => $error,
+            'timezone' => $this->timezone(),
+        ], 422);
+    }
+
     private function error(ImportException $e): string
     {
+        if (
+            $e->errorCode === 'limit_files'
+            && preg_match('/Selected (\d+) files\. Maximum allowed: (\d+)\./', $e->getMessage(), $match) === 1
+        ) {
+            return $this->translator->get('import.err.limit_files_count', [
+                'selected' => $match[1],
+                'maximum' => $match[2],
+            ]);
+        }
         $key = 'import.err.' . $e->errorCode;
         $text = $this->translator->get($key);
         return $text === $key ? $e->getMessage() : $text;
+    }
+
+    /**
+     * @return array{files:int,bytes:int,rows:int,hosts:int,ttl:int}
+     */
+    private function limitView(): array
+    {
+        $limits = $this->limits();
+
+        return [
+            'files' => $limits->maxFiles,
+            'bytes' => $limits->maxFileBytes,
+            'rows' => $limits->maxRows,
+            'hosts' => $limits->maxHosts,
+            'ttl' => $limits->previewTtlSeconds,
+        ];
     }
 
     private function postTooLarge(Request $request): bool

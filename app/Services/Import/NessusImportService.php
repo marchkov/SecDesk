@@ -9,6 +9,7 @@ use PDOException;
 use SecDesk\Integrations\Nessus\NessusCsvParser;
 use SecDesk\Integrations\Nessus\NetworkLabel;
 use SecDesk\Repositories\AuditRepository;
+use SecDesk\Support\AppTime;
 use SecDesk\Support\Clock;
 
 /**
@@ -29,14 +30,23 @@ final class NessusImportService
     /**
      * @param list<array{tmp_name:string,name:string,error:int,size:int}> $uploads
      */
-    public function stage(int $userId, array $uploads, ?string $ip): string
+    public function stage(int $userId, array $uploads, ?string $ip, int $declaredCount = 0): string
     {
         $this->purgeExpired();
         if ($uploads === []) {
             throw new ImportException('limit_files', 'Choose at least one CSV file.');
         }
+        if ($declaredCount > count($uploads)) {
+            throw new ImportException(
+                'limit_files',
+                'Selected ' . $declaredCount . ' files. Maximum allowed: ' . $this->limits->maxFiles . '.'
+            );
+        }
         if (count($uploads) > $this->limits->maxFiles) {
-            throw new ImportException('limit_files', 'Too many files in one batch.');
+            throw new ImportException(
+                'limit_files',
+                'Selected ' . count($uploads) . ' files. Maximum allowed: ' . $this->limits->maxFiles . '.'
+            );
         }
         $token = bin2hex(random_bytes(16));
         $dir = $this->previewDirectory($token);
@@ -115,7 +125,7 @@ final class NessusImportService
 
     /**
      * @param array<string,mixed> $input posted options, revalidated here
-     * @return array{batch_id:int,status:string,files:list<array<string,mixed>>}
+     * @return array{batch_id:int,status:string,files:list<array<string,mixed>>,retryable:bool}
      */
     public function accept(int $userId, string $token, array $input, ?string $ip): array
     {
@@ -134,34 +144,54 @@ final class NessusImportService
         $batchId = (int) $this->pdo->lastInsertId();
         $results = [];
         $ok = 0;
+        $duplicates = 0;
         $failed = 0;
+        $retryable = false;
         $status = 'failed';
         try {
             foreach ($loaded['files'] as $file) {
-                $fileId = (int) $file['id'];
                 $result = $this->acceptOne($batchId, $file, $input, $retain, $userId);
                 $results[] = $result;
                 if ($result['status'] === 'completed') {
                     $ok++;
+                } elseif ($result['status'] === 'duplicate') {
+                    $duplicates++;
                 } else {
                     $failed++;
+                    $code = (string) ($result['error_code'] ?? '');
+                    if (in_array($code, ['missing_time', 'conflict', 'invalid_time', 'ambiguous_time'], true)) {
+                        $retryable = true;
+                    }
                 }
             }
-            $status = $failed === 0 ? 'completed' : ($ok === 0 ? 'failed' : 'partial_failure');
+            if ($failed > 0 && $ok > 0) {
+                $status = 'partial';
+            } elseif ($failed > 0) {
+                $status = 'failed';
+            } elseif ($duplicates > 0 && $ok > 0) {
+                $status = 'completed_with_skips';
+            } elseif ($duplicates > 0) {
+                $status = 'skipped';
+            } else {
+                $status = 'completed';
+            }
             $this->pdo->prepare('UPDATE import_batches SET status = :status, finished_at = :finished_at WHERE id = :id')
                 ->execute(['status' => $status, 'finished_at' => Clock::nowUtcString(), 'id' => $batchId]);
-            $this->pdo->prepare('UPDATE import_previews SET status = \'consumed\' WHERE id = :id')
-                ->execute(['id' => (int) $preview['id']]);
-            $this->deleteTree($this->previewDirectory($token));
+            if (!$retryable) {
+                $this->pdo->prepare('UPDATE import_previews SET status = \'consumed\' WHERE id = :id')
+                    ->execute(['id' => (int) $preview['id']]);
+                $this->deleteTree($this->previewDirectory($token));
+            }
         } finally {
             $guard->release();
         }
         $this->audit?->write($userId, 'import.accept', 'import_batch', (string) $batchId, $ip, [
             'status' => $status,
             'completed' => $ok,
+            'duplicates' => $duplicates,
             'failed' => $failed,
         ]);
-        return ['batch_id' => $batchId, 'status' => $status, 'files' => $results];
+        return ['batch_id' => $batchId, 'status' => $status, 'files' => $results, 'retryable' => $retryable];
     }
 
     public function purgeExpired(): void
@@ -278,10 +308,12 @@ final class NessusImportService
             return [
                 'filename' => $display,
                 'status' => $code === 'duplicate' ? 'duplicate' : 'failed',
+                'error_code' => $code,
                 'sha256' => $expected,
                 'rows' => 0,
                 'observations' => 0,
                 'error' => $message,
+                'prior_scan_id' => $e instanceof ImportException ? $e->relatedId : null,
             ];
         }
     }
@@ -306,9 +338,8 @@ final class NessusImportService
         $label = is_scalar($postedLabel) && trim((string) $postedLabel) !== '' ? trim((string) $postedLabel) : $suggested;
         $postedName = $input['scan_name'][$id] ?? null;
         $scanName = is_scalar($postedName) ? trim((string) $postedName) : null;
-        $postedTime = $input['scan_started_at'][$id] ?? null;
-        $time = is_scalar($postedTime) ? trim((string) $postedTime) : null;
-        $confirm = (string) ($input['confirm_missing_time'][$id] ?? '') === '1';
+        $time = $this->chosenScanTime($id, $summary, $input);
+        $confirm = $time !== null;
         $resolutions = [];
         $posted = $input['resolution'][$id] ?? null;
         if (is_array($posted)) {
@@ -326,13 +357,57 @@ final class NessusImportService
         return new ImportOptions($label, $scanName !== '' ? $scanName : null, $time !== '' ? $time : null, $confirm, $resolutions);
     }
 
+    /**
+     * Detected scan time stays unless this file has its own date and time.
+     * A shared manual time fills only files that have neither.
+     *
+     * @param array<string, mixed> $summary
+     * @param array<string, mixed> $input
+     */
+    private function chosenScanTime(string $id, array $summary, array $input): ?string
+    {
+        $postedUtc = $input['scan_started_at'][$id] ?? null;
+        if (is_scalar($postedUtc) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', trim((string) $postedUtc)) === 1) {
+            return trim((string) $postedUtc);
+        }
+        $zone = AppTime::normalizeZone(is_scalar($input['timezone'] ?? null) ? (string) $input['timezone'] : null);
+        $date = $this->postedText($input['scan_date'][$id] ?? null);
+        $clock = $this->postedText($input['scan_clock'][$id] ?? null);
+        if ($date !== '' || $clock !== '') {
+            return AppTime::toUtc($date, $clock, $zone);
+        }
+        $detected = $summary['scan_started_at'] ?? null;
+        if (is_string($detected) && $detected !== '') {
+            return $detected;
+        }
+        $sharedDate = $this->postedText($input['shared_scan_date'] ?? null);
+        $sharedClock = $this->postedText($input['shared_scan_clock'] ?? null);
+        if ($sharedDate === '' && $sharedClock === '') {
+            return null;
+        }
+
+        return AppTime::toUtc($sharedDate, $sharedClock, $zone);
+    }
+
+    private function postedText(mixed $value): string
+    {
+        return is_scalar($value) ? trim((string) $value) : '';
+    }
+
     private function claimDigest(string $sha, int $importFileId, string $now): void
     {
         $existing = $this->pdo->prepare('SELECT import_file_id FROM imported_file_digests WHERE content_sha256 = :sha');
         $existing->execute(['sha' => $sha]);
         $prior = $existing->fetchColumn();
         if ($prior !== false) {
-            throw new ImportException('duplicate', 'This file was already imported (file ' . (string) $prior . ').');
+            $scan = $this->pdo->prepare('SELECT id FROM scans WHERE import_file_id = :id');
+            $scan->execute(['id' => (int) $prior]);
+            $scanId = $scan->fetchColumn();
+            throw new ImportException(
+                'duplicate',
+                'This file was already imported.',
+                $scanId === false ? null : (int) $scanId
+            );
         }
         try {
             $this->pdo->prepare(
@@ -370,7 +445,7 @@ final class NessusImportService
             'byte_size' => $size,
             'content_sha256' => $sha,
             'status' => $code === 'duplicate' ? 'duplicate' : 'failed',
-            'error_summary' => substr($code . ': ' . $message, 0, 2000),
+            'error_summary' => substr($code, 0, 80),
             'retain_original' => $retain ? 1 : 0,
             'created_at' => Clock::nowUtcString(),
         ]);

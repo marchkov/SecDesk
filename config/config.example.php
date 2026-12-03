@@ -15,7 +15,7 @@ return [
         'env' => 'local',
         'debug' => false,
         'url' => 'https://secdesk.example.local',
-        'timezone' => 'UTC',
+        'timezone' => 'Europe/Prague',
         'locale' => 'cs',
         'theme' => 'dark',
         'version' => '0.2.0-alpha.1',
@@ -50,7 +50,7 @@ return [
     'import' => [
         'max_file_bytes' => 33554432,
         'max_rows' => 200000,
-        'max_files' => 10,
+        'max_files' => 100,
         'max_hosts' => 20000,
         'preview_ttl_seconds' => 3600,
         'max_field_chars' => 200000,

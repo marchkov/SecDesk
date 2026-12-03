@@ -295,4 +295,18 @@ final class UserRepository
             'id' => $id,
         ]);
     }
+
+    public function setPreferredPageSize(int $id, int $size): void
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE users
+             SET preferred_page_size = :preferred_page_size, updated_at = :updated_at
+             WHERE id = :id'
+        );
+        $statement->execute([
+            'preferred_page_size' => \SecDesk\Support\PageWindow::size($size),
+            'updated_at' => Clock::nowUtcString(),
+            'id' => $id,
+        ]);
+    }
 }

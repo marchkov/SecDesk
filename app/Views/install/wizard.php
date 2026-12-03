@@ -100,7 +100,7 @@ $labels = [
             </div>
             <div class="mb-3">
                 <label class="form-label"><?= $e($t('settings.timezone')) ?></label>
-                <input class="form-control" name="timezone" value="UTC">
+                <input class="form-control" name="timezone" value="Europe/Prague">
             </div>
             <div class="mb-3">
                 <label class="form-label"><?= $e($t('settings.theme')) ?></label>

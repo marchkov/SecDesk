@@ -17,7 +17,7 @@ $action = '/vulnerabilities';
     <?php else: ?>
         <div class="table-responsive">
             <table class="table">
-                <thead>
+                <thead class="sd-sticky-head">
                 <tr>
                     <th><?= $e($t('findings.plugin')) ?></th>
                     <th><?= $e($t('findings.severity')) ?></th>
@@ -45,6 +45,6 @@ $action = '/vulnerabilities';
                 </tbody>
             </table>
         </div>
-        <p><?= $e($t('findings.page')) ?> <?= $e((string) $pageData['page']) ?> / <?= $e((string) $pageData['pages']) ?></p>
+        <?php $pageAction = '/vulnerabilities'; require __DIR__ . '/../partials/pagination.php'; ?>
     <?php endif; ?>
 </div>
