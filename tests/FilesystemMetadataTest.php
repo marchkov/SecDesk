@@ -58,6 +58,18 @@ final class FilesystemMetadataTest extends TestCase
             'deploy_user' => $deploy,
         ];
         file_put_contents($root . '/config/config.php', '<?php return ' . var_export($config, true) . ';');
+        // FoundationHarness usually symlinks vendor/; capture skips symlinks. Seed a tiny real
+        // vendor tree so scoped capture (dir + autoload entrypoints only) is exercised.
+        $vendor = $root . '/vendor';
+        if (is_link($vendor)) {
+            unlink($vendor);
+        }
+        if (!is_dir($vendor . '/composer')) {
+            mkdir($vendor . '/composer', 0755, true);
+        }
+        file_put_contents($vendor . '/autoload.php', "<?php\n");
+        file_put_contents($vendor . '/composer/autoload_real.php', "<?php\n");
+        file_put_contents($vendor . '/composer/noise-not-captured.php', "<?php\n");
         DualIdentityLayout::apply($root, $deploy, $runtime);
 
         $meta = new FilesystemMetadata();
@@ -65,21 +77,19 @@ final class FilesystemMetadataTest extends TestCase
         $this->assertArrayHasKey('public/index.php', $map);
         $this->assertArrayHasKey('config/config.php', $map);
         $this->assertFalse($map['public/index.php']['is_dir']);
-        // FoundationHarness often junctions/symlinks vendor; scoped capture applies to real trees only.
-        if (is_dir($root . '/vendor') && !is_link($root . '/vendor')) {
-            $this->assertArrayHasKey('vendor', $map);
-            $this->assertTrue($map['vendor']['is_dir']);
-            // Must not enumerate every package file (CI timeout / recovery-point bloat).
-            $vendorFileEntries = 0;
-            foreach (array_keys($map) as $rel) {
-                if (is_string($rel) && str_starts_with($rel, 'vendor/') && empty($map[$rel]['is_dir'])) {
-                    $vendorFileEntries++;
-                }
+        // Real vendor fixture above: scoped capture keeps dir + autoload entrypoints only.
+        $this->assertArrayHasKey('vendor', $map);
+        $this->assertTrue($map['vendor']['is_dir']);
+        $this->assertArrayHasKey('vendor/autoload.php', $map);
+        $this->assertArrayHasKey('vendor/composer/autoload_real.php', $map);
+        $this->assertArrayNotHasKey('vendor/composer/noise-not-captured.php', $map);
+        $vendorFileEntries = 0;
+        foreach (array_keys($map) as $rel) {
+            if (is_string($rel) && str_starts_with($rel, 'vendor/') && empty($map[$rel]['is_dir'])) {
+                $vendorFileEntries++;
             }
-            $this->assertLessThanOrEqual(8, $vendorFileEntries);
-        } else {
-            $this->assertArrayNotHasKey('vendor', $map);
         }
+        $this->assertLessThanOrEqual(8, $vendorFileEntries);
 
         // Simulate umask damage after zip extract.
         $index = $root . '/public/index.php';

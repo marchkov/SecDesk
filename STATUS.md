@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-03
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux rollback fix — FS metadata/ACLs, post-rollback runtime health, status mirror; mkdir test guards; scoped vendor metadata capture; Composer process-timeout preserved under `sudo -u runner`. **Feature scope frozen.**
+Latest focus: AlmaLinux rollback fix — FS metadata/ACLs, post-rollback runtime health, status mirror; mkdir test guards; scoped vendor metadata capture (real tiny vendor tree in unit test; harness symlink skipped); Composer process-timeout preserved under `sudo -u runner`. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).
