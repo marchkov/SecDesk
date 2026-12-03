@@ -44,6 +44,7 @@
         "package": "php bin/build-release-package.php"
     },
     "config": {
+        "process-timeout": 0,
         "sort-packages": true
     }
 }
