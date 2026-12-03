@@ -97,6 +97,7 @@ final class ReleasePackageBuilder
                 'composer.lock',
                 'README.md',
                 'LICENSE',
+                'THIRD_PARTY_NOTICES.md',
                 'CHANGELOG.md',
                 'STATUS.md',
                 'ROADMAP.md',
@@ -109,6 +110,9 @@ final class ReleasePackageBuilder
             ] as $file
         ) {
             $source = $root . DIRECTORY_SEPARATOR . $file;
+            if ($file === 'LICENSE' && !is_file($source)) {
+                throw new RuntimeException('LICENSE is required in portable release packages.');
+            }
             if (is_file($source) && !copy($source, $stage . DIRECTORY_SEPARATOR . $file)) {
                 throw new RuntimeException('Unable to copy ' . $file);
             }

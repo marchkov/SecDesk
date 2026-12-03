@@ -2,7 +2,7 @@
     "name": "marchkov/secdesk",
     "description": "Security Management Workspace — vulnerability management, asset inventory and remediation tracking",
     "type": "project",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.4",
         "ext-json": "*",

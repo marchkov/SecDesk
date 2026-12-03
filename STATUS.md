@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-03
 Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: implementation is ready for owner review. It is not merged, published, or deployed.
+Latest focus: MIT licensing applied on the Nessus branch for PR #5. It is not merged, published, or deployed.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
@@ -64,6 +64,7 @@ Linux CI on the release commit (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable rele
 - Streaming Nessus CSV parser and canonical import. IP-only hosts match inside one confirmed network. Conflicting hostname, address, or network evidence waits for an operator choice. `first_seen`, `last_seen`, and current severity follow observation time.
 - Multi-file preview outside `public/`, bound to the signed-in user. Each accepted file is its own transaction. Originals are retained under `storage/imports/` unless the operator opts out.
 - Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import. Czech and English, dark and light, existing roles. Info is excluded until the filter includes it.
+- MIT License (`LICENSE`, Copyright (c) 2026 Denis Marchkov), README badge and license section, `composer.json` `"license": "MIT"`, Bootstrap vendor LICENSE, `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE` and include third-party notices. Historical release assets were not modified.
 - Not in this version: remediation, scan comparison, Wazuh, HTML/PDF parsing, LDAP, and online updater activation.
 
 ### Verified locally

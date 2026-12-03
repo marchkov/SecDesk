@@ -6,6 +6,10 @@
 - Nessus CSV import for v0.2.0-alpha.1: multi-file upload, per-file preview, VLAN suggestion, and one transaction per accepted file.
 - Dashboard, Networks, Hosts, Vulnerabilities, and Scans views with severity counts, filters, and finding history.
 - Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations.
+- MIT License for SecDesk (`LICENSE`), Bootstrap vendor license file, and `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE`.
+
+### Changed
+- `composer.json` license is MIT. README documents the license and third-party notices.
 
 ### Security
 - Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.

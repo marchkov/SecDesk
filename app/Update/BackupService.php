@@ -60,6 +60,7 @@ final class BackupService
                 'CHANGELOG.md' => $this->projectRoot . '/CHANGELOG.md',
                 'README.md' => $this->projectRoot . '/README.md',
                 'LICENSE' => $this->projectRoot . '/LICENSE',
+                'THIRD_PARTY_NOTICES.md' => $this->projectRoot . '/THIRD_PARTY_NOTICES.md',
                 'ARCHITECTURE.md' => $this->projectRoot . '/ARCHITECTURE.md',
                 'REQUIREMENTS.md' => $this->projectRoot . '/REQUIREMENTS.md',
                 'SECURITY.md' => $this->projectRoot . '/SECURITY.md',

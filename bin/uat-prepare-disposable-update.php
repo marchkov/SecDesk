@@ -76,6 +76,7 @@ foreach (['app', 'bin', 'config', 'database', 'docs', 'lang', 'public', 'resourc
 foreach (
     [
         'composer.json', 'composer.lock', 'CHANGELOG.md', 'README.md', 'LICENSE',
+        'THIRD_PARTY_NOTICES.md',
         'ARCHITECTURE.md', 'REQUIREMENTS.md', 'SECURITY.md', 'DATABASE.md',
         'CONTEXT.md', 'AGENTS.md', 'STATUS.md', 'ROADMAP.md',
     ] as $file

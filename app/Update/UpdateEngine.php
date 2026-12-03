@@ -33,6 +33,7 @@ final class UpdateEngine
         'CHANGELOG.md',
         'README.md',
         'LICENSE',
+        'THIRD_PARTY_NOTICES.md',
         'ARCHITECTURE.md',
         'REQUIREMENTS.md',
         'SECURITY.md',

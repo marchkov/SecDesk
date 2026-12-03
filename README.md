@@ -1,6 +1,14 @@
 # SecDesk
 
-Security Management Workspace — lightweight self-hosted vulnerability management, asset/software inventory and remediation tracking. Nessus first, Wazuh later. PHP 8.4+ (tested on 8.4 and 8.5), PDO, SQLite default / MariaDB alternative. CZ/EN, dark/light, local assets. Private development; no real infrastructure data in Git.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Security Management Workspace — lightweight self-hosted vulnerability management, asset/software inventory and remediation tracking. Nessus first, Wazuh later. PHP 8.4+ (tested on 8.4 and 8.5), PDO, SQLite default / MariaDB alternative. CZ/EN, dark/light, local assets. No real infrastructure data in Git.
+
+## License
+
+SecDesk is released under the [MIT License](LICENSE). Copyright (c) 2026 Denis Marchkov.
+
+Third-party notices for bundled assets and development tools are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Read [CONTEXT.md](CONTEXT.md), [AGENTS.md](AGENTS.md), [ROADMAP.md](ROADMAP.md), [STATUS.md](STATUS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [REQUIREMENTS.md](REQUIREMENTS.md), [DATABASE.md](DATABASE.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), [installation](docs/installation.md), [authentication](docs/authentication.md), [deployment](docs/deployment.md), [development](docs/development.md), [Nessus](docs/integrations/nessus.md), [Wazuh](docs/integrations/wazuh.md).
 

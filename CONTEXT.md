@@ -8,7 +8,7 @@ SecDesk is an internal security management workspace for administrators who curr
 - Track remediation, comments, tasks, responsibility, deadlines, accepted risks and verification. Support bulk operations.
 - Wazuh integration starts read-only; design source adapters and asset identities from the start. Software inventory is a planned feature, not a guarantee of complete coverage.
 - Portable archive export/import and bidirectional database migration through administration.
-- Private GitHub repository; real infrastructure data never committed. License undecided.
+- Open-source MIT License (Copyright (c) 2026 Denis Marchkov). Real infrastructure data never committed. Deployment remains a private corporate posture by design even when the source is public.
 ## Roles
 Owner approves requirements and releases and tests on real infrastructure. Cursor implements scoped tasks, tests, documents and publishes approved releases. ChatGPT reviews code and architecture when asked. Git is the shared source of truth; no agent assumes access to another agent's chat.
 ## Unresolved
