@@ -67,12 +67,12 @@ Linux CI on the release commit (PHP 8.4, PHP 8.5, SQLite, MariaDB, portable rele
 - Not in this version: remediation, scan comparison, Wazuh, HTML/PDF parsing, LDAP, and online updater activation.
 
 ### Verified locally
-PHP 8.5.1. PHPStan reports no errors. PHPCS reports no errors. `NessusImportTest`, `MigrationManagerTest`, `FoundationHttpTest`, and `ConcurrentLastAdminTest` passed on SQLite (124 assertions in that run). MariaDB was not configured, so those three cases were skipped. PHP 8.4 was not run on this machine. A disposable local server showed the dashboard, finding list and detail, host, scan history, import form, and VLAN page in Czech and English and in both themes. The plugin name `Example <script>` stayed visible text.
+PHP 8.5.1. PHPStan reports no errors. PHPCS reports no errors. `NessusImportTest`, `MigrationManagerTest`, `FoundationHttpTest`, and `ConcurrentLastAdminTest` passed on SQLite (124 assertions in that run). MariaDB was not configured locally, so those cases were skipped. A disposable local server showed the dashboard, finding list and detail, host, scan history, import form, and VLAN page in Czech and English and in both themes. The plugin name `Example <script>` stayed visible text.
 
 The full local PHPUnit run still reports the existing Windows updater errors: privileged directories cannot be hardened to mode 0750. Those tests belong to Linux CI. They are not a Nessus result.
 
-### Not yet verified
-Linux CI on PHP 8.4 and 8.5, including MariaDB, and the portable package checksum. The 0.2.0 roadmap checkbox stays open until that evidence exists. No real reports were used.
+### Verified in CI
+Linux CI on `a0e1805` passed for PHP 8.4 and PHP 8.5: 126 tests, 863 assertions, SQLite and MariaDB. https://github.com/marchkov/SecDesk/actions/runs/47085135897. The portable package built from that commit is https://github.com/marchkov/SecDesk/actions/runs/47085136039. The 0.2.0 roadmap checkbox stays open until the owner accepts the application. No real reports were used.
 
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.
