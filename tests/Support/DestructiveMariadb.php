@@ -21,12 +21,6 @@ final class DestructiveMariadb
 
     /** @var list<string> */
     public const FOUNDATION_TABLES = [
-        'login_attempts',
-        'audit_log',
-        'user_sessions',
-        'settings',
-        'users',
-        'schema_migrations',
         'observations',
         'findings',
         'vulnerability_references',
@@ -43,6 +37,12 @@ final class DestructiveMariadb
         'plugins',
         'assets',
         'networks',
+        'login_attempts',
+        'audit_log',
+        'user_sessions',
+        'settings',
+        'users',
+        'schema_migrations',
         'update_runs',
         'update_checks',
     ];
