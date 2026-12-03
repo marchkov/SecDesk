@@ -282,7 +282,7 @@ final class ReleasePackageBuilder
         );
 
         $zip->addEmptyDir($this->portableEntry($packageName));
-        foreach (['storage', 'storage/database', 'storage/uploads', 'storage/backups', 'storage/logs', 'storage/install'] as $dir) {
+        foreach (['storage', 'storage/database', 'storage/uploads', 'storage/backups', 'storage/logs', 'storage/install', 'storage/imports', 'storage/tmp'] as $dir) {
             $zip->addEmptyDir($this->portableEntry($packageName . '/' . $dir));
         }
 

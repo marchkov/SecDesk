@@ -27,6 +27,10 @@ auth.json
 !/storage/logs/.gitkeep
 !/storage/install/
 !/storage/install/.gitkeep
+!/storage/imports/
+!/storage/imports/.gitkeep
+!/storage/tmp/
+!/storage/tmp/.gitkeep
 
 # Databases and sidecar / dump files (versioned migrations under database/ remain tracked)
 *.sqlite
