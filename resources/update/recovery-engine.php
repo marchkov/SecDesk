@@ -134,26 +134,34 @@ function secdesk_recovery_chmod_chgrp(string $path, array $info): void
 {
     if (isset($info['mode']) && is_int($info['mode'])) {
         $mode = $info['mode'] & 07777;
-        if (!@chmod($path, $mode)) {
-            throw new RuntimeException('chmod failed for ' . $path);
-        }
         clearstatcache(true, $path);
         $perms = fileperms($path);
-        if ($perms === false || (($perms & 0777) !== ($mode & 0777))) {
-            throw new RuntimeException('chmod verification failed for ' . $path);
+        if ($perms === false || (($perms & 07777) !== $mode)) {
+            if (!@chmod($path, $mode)) {
+                throw new RuntimeException('chmod failed for ' . $path);
+            }
+            clearstatcache(true, $path);
+            $perms = fileperms($path);
+            if ($perms === false || (($perms & 0777) !== ($mode & 0777))) {
+                throw new RuntimeException('chmod verification failed for ' . $path);
+            }
         }
     }
     if (PHP_OS_FAMILY === 'Windows' || !function_exists('chgrp')) {
         return;
     }
     if (isset($info['gid']) && is_int($info['gid'])) {
-        if (!@chgrp($path, $info['gid'])) {
-            throw new RuntimeException('chgrp failed for ' . $path . ' gid=' . $info['gid']);
-        }
         clearstatcache(true, $path);
-        $got = @filegroup($path);
-        if (!is_int($got) || $got !== $info['gid']) {
-            throw new RuntimeException('chgrp verification failed for ' . $path);
+        $current = @filegroup($path);
+        if (!is_int($current) || $current !== $info['gid']) {
+            if (!@chgrp($path, $info['gid'])) {
+                throw new RuntimeException('chgrp failed for ' . $path . ' gid=' . $info['gid']);
+            }
+            clearstatcache(true, $path);
+            $got = @filegroup($path);
+            if (!is_int($got) || $got !== $info['gid']) {
+                throw new RuntimeException('chgrp verification failed for ' . $path);
+            }
         }
     }
     if (

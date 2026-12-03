@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-02
 Current phase: 0.1.0 Foundation — **0.1.0-alpha.3** on `feature/release-updater` (PR #4).
-Latest focus: AlmaLinux rollback fix — restore FS metadata/ACLs, post-rollback runtime health check, sync web status mirror. **Feature scope frozen.**
+Latest focus: AlmaLinux rollback fix — restore FS metadata/ACLs, post-rollback runtime health check, sync web status mirror; CI group activation fix for fail-closed chgrp. **Feature scope frozen.**
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite).

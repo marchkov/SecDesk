@@ -265,6 +265,11 @@ final class FilesystemMetadata
 
     private function chmodStrict(string $path, int $mode): void
     {
+        clearstatcache(true, $path);
+        $perms = fileperms($path);
+        if ($perms !== false && (($perms & 07777) === ($mode & 07777))) {
+            return;
+        }
         if (!@chmod($path, $mode)) {
             throw new RuntimeException(
                 'chmod(' . sprintf('%04o', $mode) . ') failed for ' . $path
@@ -290,6 +295,11 @@ final class FilesystemMetadata
     {
         if (!function_exists('chgrp')) {
             throw new RuntimeException('chgrp unavailable; cannot restore group for ' . $path);
+        }
+        clearstatcache(true, $path);
+        $current = @filegroup($path);
+        if (is_int($current) && $current === $gid) {
+            return;
         }
         if (!@chgrp($path, $gid)) {
             throw new RuntimeException('chgrp failed for ' . $path . ' (gid=' . $gid . ')');
