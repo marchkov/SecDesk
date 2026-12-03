@@ -54,11 +54,29 @@ final class AppTime
     }
 
     /**
+     * Normalize a UTC datetime string from either engine.
+     * MariaDB DATETIME(6) may return fractional seconds; SQLite stores whole seconds as TEXT.
+     */
+    public static function normalizeUtc(?string $utc): ?string
+    {
+        if ($utc === null) {
+            return null;
+        }
+        $utc = trim($utc);
+        if (preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.\d+)?$/', $utc, $matches) !== 1) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    /**
      * @return array{date:string,time:string}
      */
     public static function fromUtc(?string $utc, string $timezone): array
     {
-        if ($utc === null || preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $utc) !== 1) {
+        $utc = self::normalizeUtc($utc);
+        if ($utc === null) {
             return ['date' => '', 'time' => ''];
         }
         $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $utc, new DateTimeZone('UTC'));

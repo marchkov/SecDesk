@@ -91,5 +91,7 @@ Scan Start Date, including `2026/11/5 2:57 EST (UTC -05:00)`, becomes `2026-11-0
 
 Local check, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `NessusTimeTest`, `FunctionalFixesTest`, `NessusImportTest`, `MigrationManagerTest`, `UpgradeRoutesTest`, and `FoundationHttpTest` passed on SQLite (227 assertions). MariaDB cases were skipped because MariaDB is not configured here. The full SQLite group still fails the known Windows updater directory-mode errors. A disposable server confirmed the Czech dark dashboard, English light theme, import drop zone, settings, severity filter, sticky navigation, page 2 of networks (`26–45 of 45`), the Administration menu, and a 390px layout without horizontal overflow. The local PHP development binary advertises 20 files and 2 MB because those are its `max_file_uploads` and `upload_max_filesize` values. The screenshot tool could not present a browser frame, so theme images are not attached.
 
+Linux CI on `d79a965` failed Quality: MariaDB `DATETIME(6)` returned `2026-11-05 07:57:00.000000`. `AppTime::normalizeUtc()` strips fractional seconds for both engines; `fromUtc` and the functional-fix helper use it.
+
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.

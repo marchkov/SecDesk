@@ -21,6 +21,11 @@ final class NessusTimeTest extends TestCase
         $local = AppTime::fromUtc($utc, 'Europe/Prague');
         $this->assertSame(['date' => '2026-11-05', 'time' => '08:57'], $local);
         $this->assertSame('2026-11-05 07:57:00', AppTime::toUtc('2026-11-05', '08:57', 'Europe/Prague'));
+        $this->assertSame('2026-11-05 07:57:00', AppTime::normalizeUtc('2026-11-05 07:57:00.000000'));
+        $this->assertSame(
+            ['date' => '2026-11-05', 'time' => '08:57'],
+            AppTime::fromUtc('2026-11-05 07:57:00.000000', 'Europe/Prague')
+        );
     }
 
     public function testPreviousFormatsAndInvalidDatesStayStrict(): void

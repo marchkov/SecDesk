@@ -15,6 +15,7 @@ use SecDesk\Repositories\VulnerabilityReadRepository;
 use SecDesk\Services\Import\ImportException;
 use SecDesk\Services\Import\ImportLimits;
 use SecDesk\Services\Import\NessusImportService;
+use SecDesk\Support\AppTime;
 use SecDesk\Tests\Support\FoundationHarness;
 
 final class FunctionalFixesTest extends TestCase
@@ -204,8 +205,10 @@ final class FunctionalFixesTest extends TestCase
         $statement->execute(['name' => $filename]);
         $value = $statement->fetchColumn();
         $this->assertIsString($value);
+        $normalized = AppTime::normalizeUtc($value);
+        $this->assertNotNull($normalized);
 
-        return $value;
+        return $normalized;
     }
 
     private function metaRow(string $host, string $start): string
