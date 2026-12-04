@@ -29,7 +29,7 @@ $latest = $finding['observations'][0] ?? null;
         <pre class="sd-card"><?= $e((string) ($latest['plugin_output'] ?? '')) ?></pre>
     <?php endif; ?>
     <h2 class="h5"><?= $e($t('findings.history')) ?></h2>
-    <table class="table">
+    <table class="table table-striped table-hover align-middle sd-table">
         <thead><tr><th><?= $e($t('findings.observed')) ?></th><th><?= $e($t('findings.imported')) ?></th><th><?= $e($t('findings.severity')) ?></th><th><?= $e($t('filter.network')) ?></th></tr></thead>
         <tbody>
         <?php foreach ($finding['observations'] as $observation): ?>

@@ -20,14 +20,14 @@ $bytes = static function (int $value): string {
     <h1 class="h3"><?= Icon::render('upload') ?><?= $e($t('import.title')) ?></h1>
     <p><?= $e($t('import.help')) ?></p>
     <?php if (!empty($error)): ?><div class="alert alert-danger"><?= $e((string) $error) ?></div><?php endif; ?>
-    <form method="post" action="/import" enctype="multipart/form-data" data-dropzone data-max-files="<?= $e((string) $limits['files']) ?>" data-max-bytes="<?= $e((string) $limits['bytes']) ?>" data-msg-count="<?= $e($t('import.client.count')) ?>" data-msg-size="<?= $e($t('import.client.size')) ?>" data-msg-type="<?= $e($t('import.client.type')) ?>" data-label-selected="<?= $e($t('import.selected')) ?>" data-label-size="<?= $e($t('import.total_size')) ?>" data-label-remove="<?= $e($t('import.remove')) ?>">
+    <form method="post" action="/import" enctype="multipart/form-data" data-dropzone data-max-files="<?= $e((string) $limits['files']) ?>" data-max-bytes="<?= $e((string) $limits['bytes']) ?>" data-msg-count="<?= $e($t('import.client.count')) ?>" data-msg-size="<?= $e($t('import.client.size')) ?>" data-label-selected="<?= $e($t('import.selected')) ?>" data-label-ready="<?= $e($t('import.ready')) ?>" data-label-skipped="<?= $e($t('import.skipped_files')) ?>" data-label-skipped-list="<?= $e($t('import.skipped_list')) ?>" data-label-size="<?= $e($t('import.total_size')) ?>" data-label-remove="<?= $e($t('import.remove')) ?>">
         <input type="hidden" name="_csrf" value="<?= $e($csrf ?? '') ?>">
         <input type="hidden" name="selected_count" value="0" data-selected-count>
         <div class="sd-drop" data-drop-target tabindex="0">
             <div class="sd-drop-title"><?= $e($t('import.drop_title')) ?></div>
             <p class="mb-2"><?= $e($t('import.drop_help')) ?></p>
             <label class="btn btn-outline-primary" for="csvs"><?= Icon::render('upload') ?><?= $e($t('import.choose')) ?></label>
-            <input class="visually-hidden" id="csvs" type="file" name="csvs[]" accept=".csv,text/csv" multiple>
+            <input class="visually-hidden" id="csvs" type="file" name="csvs[]" multiple>
             <p class="text-body-secondary mt-3 mb-0"><?= $e($t('import.limits', [
                 'files' => (string) $limits['files'],
                 'size' => $bytes((int) $limits['bytes']),

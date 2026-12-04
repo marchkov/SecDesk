@@ -25,16 +25,22 @@ final class CanonicalImporter
      */
     public function apply(PDO $pdo, int $importFileId, string $path, ImportOptions $options, ImportLimits $limits): array
     {
-        $meta = $this->parser->collectMeta($path, $limits, $options->networkFallback);
         $summary = $this->parser->summarize($path, $limits, $options->networkFallback);
-        $started = $meta['scan_started_at'] ?? $options->confirmedStartedAt;
+        $started = $options->confirmedStartedAt;
         if ($started === null || $started === '') {
+            $started = is_string($summary['scan_started_at'] ?? null) ? $summary['scan_started_at'] : null;
+        }
+        if ($started === null || $started === '') {
+            if (($summary['time_status'] ?? '') === 'conflict') {
+                throw new ImportException('missing_time', 'Choose the earliest, latest, or an explicit scan time.');
+            }
             if (!$options->confirmMissingTime) {
                 throw new ImportException('missing_time', 'Scan time is missing and was not confirmed.');
             }
             throw new ImportException('missing_time', 'Confirm the missing scan time with an explicit timestamp.');
         }
         $started = $this->requireTimestamp($started);
+        $meta = $summary;
         $scanName = $options->scanName !== null && $options->scanName !== ''
             ? $options->scanName
             : ($meta['scan_name'] ?? 'Nessus import');
@@ -48,6 +54,12 @@ final class CanonicalImporter
             $networkIds[$fallback['label_key']] = $this->networkId($pdo, $fallback, $now);
         }
         $assets = $this->resolveHosts($pdo, $summary['hosts'], $networkIds, $options, $started, $now);
+        $knownHosts = [];
+        foreach ($summary['hosts'] as $host) {
+            if (is_array($host) && isset($host['key'])) {
+                $knownHosts[(string) $host['key']] = $host;
+            }
+        }
         $scanId = $this->insertScan($pdo, $importFileId, $scanName, $started, $meta, $now);
         $findings = 0;
         $observations = 0;
@@ -55,6 +67,7 @@ final class CanonicalImporter
         $this->parser->eachDataRow($path, $limits, $options->networkFallback, function (array $row) use (
             $pdo,
             $assets,
+            $knownHosts,
             $networkIds,
             $scanId,
             $started,
@@ -68,12 +81,26 @@ final class CanonicalImporter
             if ($assetId === null) {
                 throw new ImportException('conflict', 'A host was not resolved before writing findings.');
             }
+            $known = $knownHosts[$hostKey] ?? null;
+            if (is_array($known)) {
+                $knownName = $known['hostname'] ?? null;
+                if (is_string($knownName) && $knownName !== '') {
+                    $row['hostname'] = $knownName;
+                    $row['hostname_key'] = (string) ($known['hostname_key'] ?? '');
+                }
+                if (($row['observed_at'] ?? null) === null || $row['observed_at'] === '') {
+                    $row['observed_at'] = $known['started_at'] ?? null;
+                }
+            }
             $network = $row['network'];
             $networkId = $networkIds[$network['label_key']] ?? null;
             $observed = is_string($row['observed_at']) && $row['observed_at'] !== '' ? $row['observed_at'] : $started;
+            $hostObserved = is_array($known) && is_string($known['started_at'] ?? null) && $known['started_at'] !== ''
+                ? $known['started_at']
+                : $observed;
             $seenKey = $assetId . ':' . (string) $networkId;
             if (!isset($seenHosts[$seenKey])) {
-                $this->insertScanHost($pdo, $scanId, $assetId, $networkId, $row, $observed);
+                $this->insertScanHost($pdo, $scanId, $assetId, $networkId, $row, $hostObserved);
                 $seenHosts[$seenKey] = true;
             }
             $pluginRow = $this->pluginId($pdo, (string) $row['plugin_id'], (string) $row['name'], $row['cves']);
@@ -105,7 +132,7 @@ final class CanonicalImporter
     /**
      * Read-only classification for preview. Does not insert networks, assets, or findings.
      *
-     * @param list<array{key:string,hostname:?string,hostname_key:string,address:string,host_was_ip:bool,network_key:string,rows:int}> $hosts
+     * @param list<array{key:string,hostname:?string,hostname_key:string,address:string,host_was_ip:bool,network_key:string,rows:int,started_at:?string,display_name:?string,identities:list<array{kind:string,name:string,display:string,plugin:string}>}> $hosts
      * @param list<array{label:string,label_key:string,vlan_id:?int,suggested:bool}> $networks
      * @return list<array{key:string,reason:string,hostname:?string,address:string,network_key:string,candidates:list<array{id:int,label:string}>}>
      */
@@ -136,7 +163,7 @@ final class CanonicalImporter
     }
 
     /**
-     * @param list<array{key:string,hostname:?string,hostname_key:string,address:string,host_was_ip:bool,network_key:string,rows:int}> $hosts
+     * @param list<array{key:string,hostname:?string,hostname_key:string,address:string,host_was_ip:bool,network_key:string,rows:int,started_at:?string,display_name:?string,identities:list<array{kind:string,name:string,display:string,plugin:string}>}> $hosts
      * @param array<string,int> $networkIds
      * @return array<string,int> host key => asset id
      */
@@ -159,6 +186,7 @@ final class CanonicalImporter
                         throw new ImportException('conflict', 'The selected asset is not one of the conflicting candidates.');
                     }
                     $this->attachEvidence($pdo, $id, $host, $networkId, $seenAt, $now, false);
+                    $this->enrichAsset($pdo, $id, $host, $now);
                     $resolved[$host['key']] = $id;
                     continue;
                 }
@@ -168,6 +196,7 @@ final class CanonicalImporter
             if ($decision['action'] === 'match') {
                 $id = (int) $decision['asset_id'];
                 $this->attachEvidence($pdo, $id, $host, $networkId, $seenAt, $now, false);
+                $this->enrichAsset($pdo, $id, $host, $now);
                 $resolved[$host['key']] = $id;
                 continue;
             }
@@ -186,7 +215,17 @@ final class CanonicalImporter
         $byAddress = ($host['address'] !== '' && $networkId !== null)
             ? $this->assetsByAddress($pdo, $networkId, $host['address'])
             : [];
-        if ($host['host_was_ip']) {
+        $owners = $this->ownersOf($pdo, is_array($host['identities'] ?? null) ? $host['identities'] : []);
+        if (!empty($host['identity_review'])) {
+            return [
+                'action' => 'conflict',
+                'reason' => 'ambiguous_hostname',
+                'asset_id' => null,
+                'candidates' => $this->uniqueCandidates(array_merge($byName === null ? [] : [$byName], $byAddress, $owners)),
+            ];
+        }
+        $named = $host['hostname_key'] !== '' || $owners !== [];
+        if (!$named && $host['host_was_ip']) {
             if (count($byAddress) > 1) {
                 return [
                     'action' => 'conflict',
@@ -205,31 +244,60 @@ final class CanonicalImporter
             }
             return ['action' => 'create', 'reason' => 'new_ip', 'asset_id' => null, 'candidates' => []];
         }
-        if ($byName !== null) {
-            $others = array_values(array_filter(
-                $byAddress,
-                static fn (array $candidate): bool => $candidate['id'] !== $byName['id']
-            ));
-            if ($others === []) {
-                return [
-                    'action' => 'match',
-                    'reason' => 'hostname',
-                    'asset_id' => $byName['id'],
-                    'candidates' => [$byName],
-                ];
-            }
+        $related = $this->uniqueCandidates(array_merge($byName === null ? [] : [$byName], $byAddress, $owners));
+        if (count($related) > 1) {
             return [
                 'action' => 'conflict',
-                'reason' => 'address_conflicts_with_hostname',
+                'reason' => 'ambiguous_hostname',
                 'asset_id' => null,
-                'candidates' => $this->uniqueCandidates(array_merge([$byName], $byAddress)),
+                'candidates' => $related,
             ];
         }
-        if ($byAddress !== []) {
+        if ($byName !== null) {
+            return [
+                'action' => 'match',
+                'reason' => 'hostname',
+                'asset_id' => $byName['id'],
+                'candidates' => [$byName],
+            ];
+        }
+        if (count($byAddress) === 1 && $this->hostnameKeyOf($pdo, $byAddress[0]['id']) === null) {
+            return [
+                'action' => 'match',
+                'reason' => 'ip_enrich',
+                'asset_id' => $byAddress[0]['id'],
+                'candidates' => $byAddress,
+            ];
+        }
+        if (count($byAddress) === 1 && $host['hostname_key'] !== '') {
             return [
                 'action' => 'conflict',
                 'reason' => 'hostname_conflicts_with_address',
                 'asset_id' => null,
+                'candidates' => $byAddress,
+            ];
+        }
+        if (count($owners) === 1) {
+            return [
+                'action' => 'match',
+                'reason' => 'identity',
+                'asset_id' => $owners[0]['id'],
+                'candidates' => $owners,
+            ];
+        }
+        if ($byAddress !== [] && $host['hostname_key'] === '' && $owners === []) {
+            if (count($byAddress) > 1) {
+                return [
+                    'action' => 'conflict',
+                    'reason' => 'ambiguous_ip',
+                    'asset_id' => null,
+                    'candidates' => $byAddress,
+                ];
+            }
+            return [
+                'action' => 'match',
+                'reason' => 'ip_in_network',
+                'asset_id' => $byAddress[0]['id'],
                 'candidates' => $byAddress,
             ];
         }
@@ -241,14 +309,16 @@ final class CanonicalImporter
      */
     private function createAsset(PDO $pdo, array $host, ?int $networkId, string $seenAt, string $now): int
     {
-        $display = $host['hostname'] ?? ($host['address'] !== '' ? $host['address'] : 'host');
+        $named = is_string($host['hostname'] ?? null) && $host['hostname'] !== '' ? $host['hostname'] : null;
+        $preferred = is_string($host['display_name'] ?? null) && $host['display_name'] !== '' ? $host['display_name'] : null;
+        $display = $named ?? $preferred ?? ($host['address'] !== '' ? $host['address'] : 'host');
         $statement = $pdo->prepare(
             'INSERT INTO assets (display_name, hostname, hostname_key, criticality, created_at, updated_at)
              VALUES (:display_name, :hostname, :hostname_key, :criticality, :created_at, :updated_at)'
         );
         $statement->execute([
             'display_name' => $display,
-            'hostname' => $host['hostname'],
+            'hostname' => $named,
             'hostname_key' => $host['hostname_key'] !== '' ? $host['hostname_key'] : null,
             'criticality' => 'unclassified',
             'created_at' => $now,
@@ -258,8 +328,147 @@ final class CanonicalImporter
         if ($host['hostname_key'] !== '') {
             $this->insertIdentity($pdo, $id, 'hostname', 'host:' . $host['hostname_key'], $now);
         }
+        $this->storeIdentities($pdo, $id, $host, $now);
         $this->attachEvidence($pdo, $id, $host, $networkId, $seenAt, $now, true);
         return $id;
+    }
+
+    /**
+     * Fill an empty hostname from reliable import evidence. A different existing hostname stays.
+     *
+     * @param array<string, mixed> $host
+     */
+    private function enrichAsset(PDO $pdo, int $assetId, array $host, string $now): void
+    {
+        $statement = $pdo->prepare('SELECT display_name, hostname, hostname_key FROM assets WHERE id = :id');
+        $statement->execute(['id' => $assetId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return;
+        }
+        $currentKey = is_string($row['hostname_key']) && $row['hostname_key'] !== '' ? $row['hostname_key'] : null;
+        $incomingKey = (string) ($host['hostname_key'] ?? '');
+        $incomingName = is_string($host['hostname'] ?? null) && $host['hostname'] !== '' ? $host['hostname'] : null;
+        if ($incomingKey !== '' && $incomingName !== null && ($currentKey === null || $currentKey === $incomingKey)) {
+            $update = $pdo->prepare(
+                'UPDATE assets
+                 SET display_name = :display_name, hostname = :hostname, hostname_key = :hostname_key, updated_at = :updated_at
+                 WHERE id = :id AND (hostname_key IS NULL OR hostname_key = :current_key)'
+            );
+            $update->execute([
+                'display_name' => $incomingName,
+                'hostname' => $incomingName,
+                'hostname_key' => $incomingKey,
+                'updated_at' => $now,
+                'id' => $assetId,
+                'current_key' => $incomingKey,
+            ]);
+            $this->insertIdentity($pdo, $assetId, 'hostname', 'host:' . $incomingKey, $now);
+        } elseif ($currentKey === null) {
+            $display = is_string($host['display_name'] ?? null) ? trim($host['display_name']) : '';
+            $currentDisplay = trim((string) ($row['display_name'] ?? ''));
+            $address = (string) ($host['address'] ?? '');
+            if ($display !== '' && ($currentDisplay === '' || strcasecmp($currentDisplay, $address) === 0)) {
+                $update = $pdo->prepare('UPDATE assets SET display_name = :display_name, updated_at = :updated_at WHERE id = :id');
+                $update->execute(['display_name' => $display, 'updated_at' => $now, 'id' => $assetId]);
+            }
+        }
+        $this->storeIdentities($pdo, $assetId, $host, $now);
+    }
+
+    /**
+     * @param array<string, mixed> $host
+     */
+    private function storeIdentities(PDO $pdo, int $assetId, array $host, string $now): void
+    {
+        $items = is_array($host['identities'] ?? null) ? $host['identities'] : [];
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $kind = (string) ($item['kind'] ?? '');
+            $key = (string) ($item['name'] ?? '');
+            if (!in_array($kind, ['fqdn', 'dns', 'netbios'], true) || $key === '') {
+                continue;
+            }
+            $owner = $this->identityOwner($pdo, $kind, $key);
+            if ($owner !== null && $owner !== $assetId) {
+                continue;
+            }
+            $this->insertIdentity($pdo, $assetId, $kind, $key, $now);
+        }
+    }
+
+    private function hostnameKeyOf(PDO $pdo, int $assetId): ?string
+    {
+        $statement = $pdo->prepare('SELECT hostname_key FROM assets WHERE id = :id');
+        $statement->execute(['id' => $assetId]);
+        $value = $statement->fetchColumn();
+        if (!is_string($value) || $value === '') {
+            return null;
+        }
+        return $value;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $identities
+     * @return list<array{id:int,label:string}>
+     */
+    private function ownersOf(PDO $pdo, array $identities): array
+    {
+        $found = [];
+        foreach ($identities as $item) {
+            $key = is_array($item) ? (string) ($item['name'] ?? '') : '';
+            if ($key === '') {
+                continue;
+            }
+            $byName = $this->assetByHostname($pdo, $key);
+            if ($byName !== null) {
+                $found[$byName['id']] = $byName;
+            }
+            foreach ($this->assetsByIdentityKey($pdo, $key) as $asset) {
+                $found[$asset['id']] = $asset;
+            }
+        }
+        return array_values($found);
+    }
+
+    /**
+     * @return list<array{id:int,label:string}>
+     */
+    private function assetsByIdentityKey(PDO $pdo, string $key): array
+    {
+        $statement = $pdo->prepare(
+            'SELECT DISTINCT a.id, a.display_name, a.hostname
+             FROM asset_identities i
+             JOIN assets a ON a.id = i.asset_id
+             WHERE i.source = :source AND (i.identity_key = :identity_key OR i.identity_key = :prefixed)
+             ORDER BY a.id'
+        );
+        $statement->execute(['source' => 'nessus', 'identity_key' => $key, 'prefixed' => 'host:' . $key]);
+        $rows = [];
+        while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $label = is_string($row['hostname']) && $row['hostname'] !== '' ? $row['hostname'] : (string) $row['display_name'];
+            $rows[] = ['id' => (int) $row['id'], 'label' => $label];
+        }
+        return $rows;
+    }
+
+    private function identityOwner(PDO $pdo, string $kind, string $key): ?int
+    {
+        $statement = $pdo->prepare(
+            'SELECT asset_id FROM asset_identities
+             WHERE source = :source AND identity_kind = :kind AND identity_key = :identity_key'
+        );
+        $statement->execute(['source' => 'nessus', 'kind' => $kind, 'identity_key' => $key]);
+        $owner = $statement->fetchColumn();
+        if ($owner === false) {
+            return null;
+        }
+        return (int) $owner;
     }
 
     /**

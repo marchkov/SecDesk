@@ -33,19 +33,17 @@ final class NessusImportService
     public function stage(int $userId, array $uploads, ?string $ip, int $declaredCount = 0): string
     {
         $this->purgeExpired();
+        $received = count($uploads);
+        $selection = UploadSelection::partition($uploads);
+        $uploads = $selection['accepted'];
         if ($uploads === []) {
-            throw new ImportException('limit_files', 'Choose at least one CSV file.');
+            throw new ImportException('bad_csv', 'Only .csv files can be imported.');
         }
-        if ($declaredCount > count($uploads)) {
+        $selected = max($declaredCount, count($uploads));
+        if ($declaredCount > $received || $selected > $this->limits->maxFiles) {
             throw new ImportException(
                 'limit_files',
-                'Selected ' . $declaredCount . ' files. Maximum allowed: ' . $this->limits->maxFiles . '.'
-            );
-        }
-        if (count($uploads) > $this->limits->maxFiles) {
-            throw new ImportException(
-                'limit_files',
-                'Selected ' . count($uploads) . ' files. Maximum allowed: ' . $this->limits->maxFiles . '.'
+                'Selected ' . $selected . ' files. Maximum allowed: ' . $this->limits->maxFiles . '.'
             );
         }
         $token = bin2hex(random_bytes(16));
@@ -371,13 +369,30 @@ final class NessusImportService
             return trim((string) $postedUtc);
         }
         $zone = AppTime::normalizeZone(is_scalar($input['timezone'] ?? null) ? (string) $input['timezone'] : null);
-        $date = $this->postedText($input['scan_date'][$id] ?? null);
-        $clock = $this->postedText($input['scan_clock'][$id] ?? null);
+        $status = $this->timeStatus($summary);
+        $choice = $this->postedText(is_array($input['time_choice'] ?? null) ? ($input['time_choice'][$id] ?? null) : null);
+        if ($status === 'conflict') {
+            if ($choice === 'earliest') {
+                return $this->utcStamp($summary['time_earliest'] ?? null);
+            }
+            if ($choice === 'latest') {
+                return $this->utcStamp($summary['time_latest'] ?? null);
+            }
+            $date = $this->postedText(is_array($input['scan_date'] ?? null) ? ($input['scan_date'][$id] ?? null) : null);
+            $clock = $this->postedText(is_array($input['scan_clock'] ?? null) ? ($input['scan_clock'][$id] ?? null) : null);
+            if ($choice === 'manual' || $date !== '' || $clock !== '') {
+                return AppTime::toUtc($date, $clock, $zone);
+            }
+
+            return null;
+        }
+        $date = $this->postedText(is_array($input['scan_date'] ?? null) ? ($input['scan_date'][$id] ?? null) : null);
+        $clock = $this->postedText(is_array($input['scan_clock'] ?? null) ? ($input['scan_clock'][$id] ?? null) : null);
         if ($date !== '' || $clock !== '') {
             return AppTime::toUtc($date, $clock, $zone);
         }
         $detected = $summary['scan_started_at'] ?? null;
-        if (is_string($detected) && $detected !== '') {
+        if (is_string($detected) && $detected !== '' && $status !== 'missing') {
             return $detected;
         }
         $sharedDate = $this->postedText($input['shared_scan_date'] ?? null);
@@ -387,6 +402,33 @@ final class NessusImportService
         }
 
         return AppTime::toUtc($sharedDate, $sharedClock, $zone);
+    }
+
+    /**
+     * @param array<string, mixed> $summary
+     */
+    private function timeStatus(array $summary): string
+    {
+        $status = $summary['time_status'] ?? '';
+        if (is_string($status) && in_array($status, ['detected', 'derived', 'missing', 'conflict'], true)) {
+            return $status;
+        }
+        $warnings = is_array($summary['warnings'] ?? null) ? $summary['warnings'] : [];
+        if (in_array('conflicting_scan_time', $warnings, true)) {
+            return 'conflict';
+        }
+        $detected = $summary['scan_started_at'] ?? null;
+
+        return is_string($detected) && $detected !== '' ? 'detected' : 'missing';
+    }
+
+    private function utcStamp(mixed $value): ?string
+    {
+        if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value) !== 1) {
+            return null;
+        }
+
+        return $value;
     }
 
     private function postedText(mixed $value): string

@@ -44,7 +44,7 @@ sort($numbers);
         <?php endif; ?>
         <input type="hidden" name="<?= $e($pageParam) ?>" value="1">
         <label class="form-label mb-0" for="<?= $e($pageParam) ?>-size"><?= $e($t('pager.size')) ?></label>
-        <select class="form-select form-select-sm w-auto" id="<?= $e($pageParam) ?>-size" name="per_page" onchange="this.form.submit()">
+        <select class="form-select form-select-sm w-auto" id="<?= $e($pageParam) ?>-size" name="per_page" data-page-size>
             <?php foreach (PageWindow::SIZES as $size): ?>
                 <option value="<?= $e((string) $size) ?>"<?= $size === $perPage ? ' selected' : '' ?>><?= $e((string) $size) ?></option>
             <?php endforeach; ?>

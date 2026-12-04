@@ -19,6 +19,10 @@
 
 ### Fixed
 - Networks, Hosts, Vulnerabilities, Scans, and Import no longer fail after an upgrade from schema 5 when the new view directories were not group-traversable. An unexpected failure is no longer reported as "Access denied." Authorization failures stay HTTP 403.
+- Rows per page submits from `app.js`. The control no longer depends on an inline handler blocked by Content Security Policy.
+- A mixed drop of CSV, PDF, and HTML keeps the CSV files and skips the rest. Batch limits count the CSV files.
+- Different host start times in one Nessus report set the scan start to the earliest time and keep each host time. A real contradiction still requires an explicit choice. Every preview states whether the time was detected, derived, missing, conflicting, or typed.
+- Plugin 12053, 46180, and 10150 can name an IP-only host. The asset id is kept, aliases stay searchable, and a conflicting name is not overwritten.
 
 ### Security
 - Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.

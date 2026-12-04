@@ -49,6 +49,184 @@ final class NessusScanTime
         return ['utc' => $only[0] ?? null, 'conflict' => false];
     }
 
+    /**
+     * Separate an overall scan start from per-host start times.
+     * Different hosts may start at different moments. That is not a conflict.
+     * Two different times in one host's scan metadata are a conflict.
+     *
+     * @param list<array{host_key:string,values:list<string>}> $blocks
+     * @param array<string, list<string>> $hostStarts already parsed UTC timestamps
+     * @return array{
+     *   status:string,
+     *   utc:?string,
+     *   earliest:?string,
+     *   latest:?string,
+     *   candidates:list<array{utc:?string,raw:string}>,
+     *   unrecognized:list<string>,
+     *   host_times:array<string, string>
+     * }
+     */
+    public static function conclude(array $blocks, array $hostStarts): array
+    {
+        $candidates = [];
+        $unrecognized = [];
+        $byHost = [];
+        $conflict = false;
+        foreach ($blocks as $block) {
+            $hostKey = (string) ($block['host_key'] ?? '');
+            $parsed = [];
+            $invalid = false;
+            foreach ($block['values'] ?? [] as $raw) {
+                if (!is_string($raw) || trim($raw) === '') {
+                    continue;
+                }
+                $utc = self::parse($raw);
+                $candidates[] = ['utc' => $utc, 'raw' => trim($raw)];
+                if ($utc === null) {
+                    $invalid = true;
+                    $unrecognized[] = trim($raw);
+                    continue;
+                }
+                $parsed[$utc] = $utc;
+            }
+            if (count($parsed) > 1 || ($invalid && $parsed !== [])) {
+                $conflict = true;
+            }
+            foreach ($parsed as $utc) {
+                $byHost[$hostKey][$utc] = $utc;
+            }
+        }
+        foreach ($byHost as $times) {
+            if (count($times) > 1) {
+                $conflict = true;
+            }
+        }
+        $valid = [];
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate['utc']) && $candidate['utc'] !== '') {
+                $valid[$candidate['utc']] = $candidate['utc'];
+            }
+        }
+        $bounds = self::bounds(array_values($valid));
+        if ($conflict) {
+            return [
+                'status' => 'conflict',
+                'utc' => null,
+                'earliest' => $bounds['earliest'],
+                'latest' => $bounds['latest'],
+                'candidates' => self::uniqueCandidates($candidates),
+                'unrecognized' => array_values(array_unique($unrecognized)),
+                'host_times' => self::hostTimes($byHost, $hostStarts),
+            ];
+        }
+        $unique = [];
+        foreach ($byHost as $times) {
+            foreach ($times as $utc) {
+                $unique[$utc] = $utc;
+            }
+        }
+        $hostTimes = self::hostTimes($byHost, $hostStarts);
+        if ($unique === []) {
+            $fromHosts = array_values($hostTimes);
+            if ($fromHosts === []) {
+                return [
+                    'status' => 'missing',
+                    'utc' => null,
+                    'earliest' => null,
+                    'latest' => null,
+                    'candidates' => self::uniqueCandidates($candidates),
+                    'unrecognized' => array_values(array_unique($unrecognized)),
+                    'host_times' => [],
+                ];
+            }
+            $hostBounds = self::bounds($fromHosts);
+
+            return [
+                'status' => 'derived',
+                'utc' => $hostBounds['earliest'],
+                'earliest' => $hostBounds['earliest'],
+                'latest' => $hostBounds['latest'],
+                'candidates' => self::uniqueCandidates($candidates),
+                'unrecognized' => array_values(array_unique($unrecognized)),
+                'host_times' => $hostTimes,
+            ];
+        }
+        $scanBounds = self::bounds(array_values($unique));
+        $status = count($unique) === 1 ? 'detected' : 'derived';
+
+        return [
+            'status' => $status,
+            'utc' => $scanBounds['earliest'],
+            'earliest' => $scanBounds['earliest'],
+            'latest' => $scanBounds['latest'],
+            'candidates' => self::uniqueCandidates($candidates),
+            'unrecognized' => array_values(array_unique($unrecognized)),
+            'host_times' => $hostTimes,
+        ];
+    }
+
+    /**
+     * @param list<string> $utcValues
+     * @return array{earliest:?string,latest:?string}
+     */
+    private static function bounds(array $utcValues): array
+    {
+        $utcValues = array_values(array_filter($utcValues, static fn (string $value): bool => $value !== ''));
+        if ($utcValues === []) {
+            return ['earliest' => null, 'latest' => null];
+        }
+        sort($utcValues);
+
+        return ['earliest' => $utcValues[0], 'latest' => $utcValues[count($utcValues) - 1]];
+    }
+
+    /**
+     * @param array<string, array<string, string>> $byHost
+     * @param array<string, list<string>> $hostStarts
+     * @return array<string, string>
+     */
+    private static function hostTimes(array $byHost, array $hostStarts): array
+    {
+        $times = [];
+        foreach ($hostStarts as $hostKey => $values) {
+            if (!is_array($values)) {
+                continue;
+            }
+            $clean = [];
+            foreach ($values as $value) {
+                if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value) === 1) {
+                    $clean[$value] = $value;
+                }
+            }
+            if ($clean !== []) {
+                $sorted = array_values($clean);
+                sort($sorted);
+                $times[$hostKey] = $sorted[0];
+            }
+        }
+        foreach ($byHost as $hostKey => $values) {
+            if (!isset($times[$hostKey]) && count($values) === 1) {
+                $times[$hostKey] = array_values($values)[0];
+            }
+        }
+
+        return $times;
+    }
+
+    /**
+     * @param list<array{utc:?string,raw:string}> $candidates
+     * @return list<array{utc:?string,raw:string}>
+     */
+    private static function uniqueCandidates(array $candidates): array
+    {
+        $unique = [];
+        foreach ($candidates as $candidate) {
+            $unique[$candidate['raw'] . '|' . (string) $candidate['utc']] = $candidate;
+        }
+
+        return array_values($unique);
+    }
+
     public static function parse(string $raw): ?string
     {
         $raw = trim($raw);

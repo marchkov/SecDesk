@@ -72,27 +72,21 @@ $query = static function (array $extra) use ($filter): string {
         <div class="row g-3 mt-1">
             <div class="col-lg-5">
                 <h2 class="h6"><?= $e($t('dashboard.severity_chart')) ?></h2>
-                <?php if ($chartTotal === 0): ?>
+                <?php $segments = \SecDesk\Support\SeverityChart::segments($shown); ?>
+                <?php if ($chartTotal === 0 || $segments === []): ?>
                     <p class="text-body-secondary"><?= $e($t('dashboard.chart_empty')) ?></p>
                 <?php else: ?>
                     <?php
-                    $angle = 0.0;
                     $colors = ['critical' => '#dc3545', 'high' => '#fd7e14', 'medium' => '#ffc107', 'low' => '#0d6efd', 'info' => '#6c757d'];
-                    $segments = '';
-                    foreach ($shown as $severity => $count) {
-                        if ($count === 0) {
-                            continue;
-                        }
-                        $sweep = ($count / $chartTotal) * 100;
-                        $start = $angle;
-                        $angle += $sweep;
-                        $segments .= '<circle class="sd-donut-seg" pathLength="100" cx="21" cy="21" r="15.9" stroke="' . $colors[$severity] . '" stroke-dasharray="' . $e((string) round($sweep, 2)) . ' 100" stroke-dashoffset="' . $e((string) round(25 - $start, 2)) . '"></circle>';
+                    $rings = '';
+                    foreach ($segments as $segment) {
+                        $severity = (string) $segment['severity'];
+                        $rings .= '<circle class="sd-donut-seg" pathLength="100" cx="21" cy="21" r="15.9" stroke="' . $colors[$severity] . '" stroke-dasharray="' . $e((string) $segment['sweep']) . ' 100" stroke-dashoffset="' . $e((string) (25 - $segment['start'])) . '"></circle>';
                     }
                     ?>
                     <div class="d-flex align-items-center gap-3">
                         <svg class="sd-donut" viewBox="0 0 42 42" role="img" aria-label="<?= $e($t('dashboard.severity_chart')) ?>">
-                            <circle class="sd-donut-track" cx="21" cy="21" r="15.9"></circle>
-                            <?= $segments ?>
+                            <?= $rings ?>
                         </svg>
                         <ul class="list-unstyled mb-0 small">
                             <?php foreach ($shown as $severity => $count): ?>
@@ -123,7 +117,7 @@ $query = static function (array $extra) use ($filter): string {
         </div>
         <h2 class="h5 mt-4"><?= $e($t('dashboard.networks')) ?></h2>
         <div class="table-responsive">
-            <table class="table">
+            <table class="table table-striped table-hover align-middle sd-table">
                 <thead><tr><th><?= $e($t('networks.title')) ?></th><th><?= $e($t('networks.hosts')) ?></th><th><?= $e($t('networks.findings')) ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($dashboard['networks'] ?? [] as $network): ?>

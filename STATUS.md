@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-03
 Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: functional fixes and UI improvements for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Not merged, published, or deployed.
+Latest focus: import refinements for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Page size, mixed file selection, scan timestamps, and Nessus hostname enrichment. Not merged or published. The next step is practical acceptance on the Oracle test environment.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2

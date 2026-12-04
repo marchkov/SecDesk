@@ -11,7 +11,7 @@ $entries = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
 <div class="sd-card">
     <h1 class="h3"><?= $e($t('audit.title')) ?></h1>
     <div class="table-responsive">
-        <table class="table table-sm">
+        <table class="table table-sm table-striped table-hover align-middle sd-table">
             <thead class="sd-sticky-head">
             <tr>
                 <th>UTC</th>

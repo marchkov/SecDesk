@@ -13,7 +13,7 @@ $networks = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
     <?php if ($networks === []): ?>
         <p><?= $e($t('networks.none')) ?></p>
     <?php else: ?>
-        <table class="table">
+        <table class="table table-striped table-hover align-middle sd-table">
             <thead class="sd-sticky-head">
             <tr>
                 <th><?= $e($t('networks.title')) ?></th>

@@ -17,7 +17,7 @@ declare(strict_types=1);
     <?php if ($pageData['rows'] === []): ?>
         <p><?= $e($t('hosts.none')) ?></p>
     <?php else: ?>
-        <table class="table">
+        <table class="table table-striped table-hover align-middle sd-table">
             <thead class="sd-sticky-head">
             <tr>
                 <th><?= $e($t('hosts.hostname')) ?></th>

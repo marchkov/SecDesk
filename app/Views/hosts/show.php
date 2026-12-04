@@ -8,6 +8,13 @@ declare(strict_types=1);
 ?>
 <div class="sd-card">
     <h1 class="h3"><?= $e((string) ($host['hostname'] ?: $host['display_name'])) ?></h1>
+    <?php if (is_array($host['identities'] ?? null) && $host['identities'] !== []): ?>
+        <p class="mb-2"><?= $e($t('hosts.aliases')) ?>:
+            <?php foreach ($host['identities'] as $identity): ?>
+                <span class="me-2"><?= $e((string) $identity['identity_key']) ?> <span class="text-body-secondary">(<?= $e($t('hosts.kind.' . (string) $identity['identity_kind'])) ?>)</span></span>
+            <?php endforeach; ?>
+        </p>
+    <?php endif; ?>
     <p><?= $e($t('hosts.addresses')) ?>:
         <?php foreach ($host['addresses'] as $address): ?>
             <?= $e((string) $address['address']) ?> <span class="text-body-secondary">(<?= $e((string) $address['first_seen']) ?> – <?= $e((string) $address['last_seen']) ?>)</span>
@@ -15,7 +22,7 @@ declare(strict_types=1);
     </p>
     <p><?= $e($t('hosts.networks')) ?>: <?= $e(implode(', ', $host['networks'])) ?></p>
     <h2 class="h5"><?= $e($t('hosts.findings')) ?></h2>
-    <table class="table">
+    <table class="table table-striped table-hover align-middle sd-table">
         <thead><tr><th><?= $e($t('findings.plugin')) ?></th><th><?= $e($t('findings.severity')) ?></th><th><?= $e($t('findings.port')) ?></th><th><?= $e($t('findings.last_seen')) ?></th></tr></thead>
         <tbody>
         <?php foreach ($host['findings'] as $finding): ?>

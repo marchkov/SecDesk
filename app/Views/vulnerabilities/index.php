@@ -16,7 +16,7 @@ $action = '/vulnerabilities';
         <p><?= $e($t('findings.none')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table class="table">
+            <table class="table table-striped table-hover align-middle sd-table">
                 <thead class="sd-sticky-head">
                 <tr>
                     <th><?= $e($t('findings.plugin')) ?></th>

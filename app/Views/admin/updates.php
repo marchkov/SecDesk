@@ -116,7 +116,7 @@ $plan = is_array($state['plan'] ?? null) ? $state['plan'] : null;
     <?php endif; ?>
 
     <h2 class="h5"><?= $e($t('updates.history')) ?></h2>
-    <table class="table">
+    <table class="table table-striped table-hover align-middle sd-table">
         <thead>
         <tr>
             <th><?= $e($t('updates.when')) ?></th>

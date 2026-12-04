@@ -15,7 +15,7 @@ declare(strict_types=1);
     <p>Driver: <strong><?= $e((string) $driver) ?></strong></p>
     <p>Application version: <strong><?= $e((string) $appVersion) ?></strong></p>
     <p>Schema version: <strong><?= (int) $version ?></strong></p>
-    <table class="table">
+    <table class="table table-striped table-hover align-middle sd-table">
         <thead><tr><th>Version</th><th>Name</th><th>Applied at (UTC)</th></tr></thead>
         <tbody>
         <?php foreach ($applied as $row): ?>

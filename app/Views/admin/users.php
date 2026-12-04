@@ -33,7 +33,7 @@ declare(strict_types=1);
 
 <div class="sd-card">
     <div class="table-responsive">
-        <table class="table align-middle">
+        <table class="table table-striped table-hover align-middle sd-table">
             <thead>
             <tr>
                 <th><?= $e($t('users.username')) ?></th>

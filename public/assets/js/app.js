@@ -34,6 +34,15 @@
     });
   });
 
+  document.querySelectorAll('select[data-page-size]').forEach((select) => {
+    select.addEventListener('change', () => {
+      const form = select.form || select.closest('form');
+      if (form) {
+        form.submit();
+      }
+    });
+  });
+
   const formatBytes = (value) => {
     if (value >= 1048576) {
       return (Math.round((value / 1048576) * 10) / 10) + ' MB';
@@ -56,47 +65,94 @@
     const maxBytes = Number(form.dataset.maxBytes || '0');
     let files = [];
 
+    const baseName = (file) => {
+      const parts = String(file.name || '').split(/[\\/]/);
+      return parts[parts.length - 1] || String(file.name || '');
+    };
+    const extensionOf = (file) => {
+      const name = baseName(file).toLowerCase();
+      const dot = name.lastIndexOf('.');
+      return dot < 0 ? '' : name.slice(dot + 1);
+    };
+    const isCsv = (file) => extensionOf(file) === 'csv';
+    const removeFile = (file) => {
+      files = files.filter((item) => item !== file);
+      sync();
+    };
+    const addRow = (table, file) => {
+      const row = document.createElement('tr');
+      const name = document.createElement('td');
+      name.textContent = baseName(file);
+      const size = document.createElement('td');
+      size.className = 'text-nowrap';
+      size.textContent = formatBytes(file.size);
+      const action = document.createElement('td');
+      action.className = 'text-end';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-sm btn-outline-secondary';
+      remove.textContent = form.dataset.labelRemove || 'Remove';
+      remove.addEventListener('click', () => removeFile(file));
+      action.appendChild(remove);
+      row.append(name, size, action);
+      table.appendChild(row);
+    };
     const render = () => {
       list.replaceChildren();
+      const ready = files.filter(isCsv);
+      const skipped = files.filter((file) => !isCsv(file));
       let message = '';
       let bytes = 0;
-      files.forEach((file) => {
+      ready.forEach((file) => {
         bytes += file.size;
-        const name = file.name.toLowerCase();
-        if (!name.endsWith('.csv')) {
-          message = form.dataset.msgType || message;
-        }
         if (maxBytes > 0 && file.size > maxBytes) {
           message = form.dataset.msgSize || message;
         }
       });
-      if (maxFiles > 0 && files.length > maxFiles) {
+      if (maxFiles > 0 && ready.length > maxFiles) {
         message = form.dataset.msgCount || message;
       }
       if (files.length > 0) {
-        const summary = document.createElement('p');
-        summary.textContent = (form.dataset.labelSelected || 'Selected files') + ': ' + files.length
-          + ' · ' + (form.dataset.labelSize || 'Total size') + ': ' + formatBytes(bytes);
-        list.appendChild(summary);
-        const items = document.createElement('ul');
-        items.className = 'list-unstyled mb-0';
-        files.forEach((file, index) => {
-          const item = document.createElement('li');
-          item.className = 'd-flex justify-content-between gap-2';
-          const label = document.createElement('span');
-          label.textContent = file.name + ' (' + formatBytes(file.size) + ')';
-          const remove = document.createElement('button');
-          remove.type = 'button';
-          remove.className = 'btn btn-sm btn-outline-secondary';
-          remove.textContent = form.dataset.labelRemove || 'Remove';
-          remove.addEventListener('click', () => {
-            files.splice(index, 1);
-            sync();
-          });
-          item.append(label, remove);
-          items.appendChild(item);
+        const summary = document.createElement('div');
+        summary.className = 'sd-selection-summary mb-3';
+        const extensions = Array.from(new Set(skipped.map((file) => extensionOf(file).toUpperCase() || 'UNKNOWN'))).sort();
+        const lines = [
+          String(files.length) + ' ' + (form.dataset.labelSelected || 'files selected'),
+          String(ready.length) + ' ' + (form.dataset.labelReady || 'CSV files ready for import'),
+        ];
+        if (skipped.length > 0) {
+          lines.push(String(skipped.length) + ' ' + (form.dataset.labelSkipped || 'unsupported files skipped')
+            + (extensions.length ? ' (' + extensions.join(', ') + ')' : ''));
+        }
+        lines.push((form.dataset.labelSize || 'Total upload size') + ': ' + formatBytes(bytes));
+        lines.forEach((line) => {
+          const row = document.createElement('div');
+          row.textContent = line;
+          summary.appendChild(row);
         });
-        list.appendChild(items);
+        list.appendChild(summary);
+        if (ready.length > 0) {
+          const table = document.createElement('table');
+          table.className = 'table table-striped table-hover align-middle sd-table mb-0';
+          const body = document.createElement('tbody');
+          ready.forEach((file) => addRow(body, file));
+          table.appendChild(body);
+          list.appendChild(table);
+        }
+        if (skipped.length > 0) {
+          const details = document.createElement('details');
+          details.className = 'mt-3';
+          const summaryLabel = document.createElement('summary');
+          summaryLabel.textContent = form.dataset.labelSkippedList || 'Skipped files';
+          details.appendChild(summaryLabel);
+          const table = document.createElement('table');
+          table.className = 'table table-striped table-hover align-middle sd-table mt-2 mb-0';
+          const body = document.createElement('tbody');
+          skipped.forEach((file) => addRow(body, file));
+          table.appendChild(body);
+          details.appendChild(table);
+          list.appendChild(details);
+        }
       }
       if (error) {
         error.textContent = message;
@@ -105,14 +161,48 @@
       if (clear) {
         clear.classList.toggle('d-none', files.length === 0);
       }
-      button.disabled = files.length === 0 || message !== '';
-      counter.value = String(files.length);
+      button.disabled = ready.length === 0 || message !== '';
+      counter.value = String(ready.length);
       const transfer = new DataTransfer();
-      files.forEach((file) => transfer.items.add(file));
+      ready.forEach((file) => transfer.items.add(file));
       input.files = transfer.files;
     };
 
     const sync = () => render();
+    const fileFromEntry = (entry) => new Promise((resolve, reject) => entry.file(resolve, reject));
+    const readEntries = (reader) => new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    const walkEntry = async (entry, found) => {
+      if (!entry) {
+        return;
+      }
+      if (entry.isFile) {
+        found.push(await fileFromEntry(entry));
+        return;
+      }
+      if (!entry.isDirectory) {
+        return;
+      }
+      const reader = entry.createReader();
+      let batch = await readEntries(reader);
+      while (batch.length > 0) {
+        for (const child of batch) {
+          await walkEntry(child, found);
+        }
+        batch = await readEntries(reader);
+      }
+    };
+    const collectDropped = async (transfer) => {
+      const items = transfer && transfer.items ? Array.from(transfer.items) : [];
+      const entries = items.map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null)).filter(Boolean);
+      if (entries.length === 0) {
+        return Array.from(transfer && transfer.files ? transfer.files : []);
+      }
+      const found = [];
+      for (const entry of entries) {
+        await walkEntry(entry, found);
+      }
+      return found.length > 0 ? found : Array.from(transfer.files || []);
+    };
     input.addEventListener('change', () => {
       files = Array.from(input.files || []);
       sync();
@@ -130,8 +220,10 @@
       });
     });
     target.addEventListener('drop', (event) => {
-      files = Array.from(event.dataTransfer ? event.dataTransfer.files : []);
-      sync();
+      collectDropped(event.dataTransfer).then((found) => {
+        files = found;
+        sync();
+      });
     });
     target.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -173,17 +265,43 @@
   });
 
   document.querySelectorAll('[data-preview-form]').forEach((form) => {
+    form.querySelectorAll('[data-file-card]').forEach((card) => {
+      const badge = card.querySelector('.badge');
+      const markManual = () => {
+        if (badge && card.dataset.manualLabel) {
+          badge.textContent = card.dataset.manualLabel;
+        }
+      };
+      card.querySelectorAll('[data-scan-date], [data-scan-clock]').forEach((input) => {
+        input.addEventListener('input', markManual);
+      });
+      card.querySelectorAll('[data-time-choice]').forEach((choice) => {
+        choice.addEventListener('change', () => {
+          if (choice.checked && choice.value === 'manual') {
+            markManual();
+          }
+        });
+      });
+    });
     form.addEventListener('submit', (event) => {
       const sharedDate = form.querySelector('[data-shared-date]');
       const sharedClock = form.querySelector('[data-shared-clock]');
       let missing = false;
       form.querySelectorAll('[data-file-card]').forEach((card) => {
-        if (card.dataset.detected === '1') {
+        const status = card.dataset.timeStatus || '';
+        if (status === 'detected' || status === 'derived') {
           return;
         }
         const date = card.querySelector('[data-scan-date]');
         const clock = card.querySelector('[data-scan-clock]');
         const hasOwn = date && clock && date.value !== '' && clock.value !== '';
+        if (status === 'conflict') {
+          const choice = card.querySelector('[data-time-choice]:checked');
+          if (!choice || (choice.value === 'manual' && !hasOwn)) {
+            missing = true;
+          }
+          return;
+        }
         const hasShared = sharedDate && sharedClock && sharedDate.value !== '' && sharedClock.value !== '';
         if (!hasOwn && !hasShared) {
           missing = true;

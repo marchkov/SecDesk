@@ -17,7 +17,7 @@ $batchRows = is_array($batches['rows'] ?? null) ? $batches['rows'] : [];
         <p><?= $e($t('scans.none')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table class="table">
+            <table class="table table-striped table-hover align-middle sd-table">
                 <thead class="sd-sticky-head">
                 <tr>
                     <th><?= $e($t('scans.name')) ?></th>
