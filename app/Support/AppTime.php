@@ -88,6 +88,19 @@ final class AppTime
         return ['date' => $local->format('Y-m-d'), 'time' => $local->format('H:i')];
     }
 
+    /**
+     * Human-readable local time. Storage, filters, and exports keep the UTC value.
+     */
+    public static function present(?string $utc, ?string $timezone = null): string
+    {
+        $local = self::fromUtc($utc, self::normalizeZone($timezone));
+        if ($local['date'] === '' || $local['time'] === '') {
+            return '';
+        }
+
+        return $local['date'] . ' ' . $local['time'];
+    }
+
     private static function isAmbiguous(DateTimeImmutable $parsed, string $wall, DateTimeZone $zone): bool
     {
         $offsets = [];

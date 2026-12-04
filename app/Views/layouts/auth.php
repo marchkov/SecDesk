@@ -21,13 +21,13 @@ $locale = Locale::normalize(isset($locale) ? (string) $locale : null);
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
-<header class="sd-shell pb-0">
+<header class="sd-shell sd-narrow pb-0">
     <div class="d-flex justify-content-end gap-2">
         <?php require __DIR__ . '/../partials/locale-switcher.php'; ?>
         <?php require __DIR__ . '/../partials/theme-switcher.php'; ?>
     </div>
 </header>
-<main class="sd-shell">
+<main class="sd-shell sd-narrow">
     <?= $content ?>
 </main>
 <script src="/assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>

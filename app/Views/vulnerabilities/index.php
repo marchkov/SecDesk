@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
+/** @var callable(?string): string $when */
 /** @var array{rows:list<array<string,mixed>>,page:int,pages:int,filter:array<string,mixed>} $pageData */
 /** @var list<array{id:int,label:string}> $networkOptions */
 $filter = $pageData['filter'];
@@ -35,11 +36,11 @@ $action = '/vulnerabilities';
                         <td><a href="/vulnerabilities/<?= $e((string) $row['id']) ?>"><?= $e((string) $row['plugin_id']) ?> <?= $e((string) $row['plugin_name']) ?></a></td>
                         <td><?= $e($t('severity.' . (string) $row['current_severity'])) ?></td>
                         <td><?= $e(implode(', ', $row['cves'])) ?></td>
-                        <td><a href="/hosts/<?= $e((string) $row['asset_id']) ?>"><?= $e((string) ($row['hostname'] ?: $row['display_name'])) ?></a></td>
+                        <td><a href="/hosts/<?= $e((string) $row['asset_id']) ?>"><?= $e((string) ($row['label'] ?? '')) ?></a></td>
                         <td><?= $e((string) $row['protocol']) ?></td>
                         <td><?= $e((string) $row['port']) ?></td>
-                        <td><?= $e((string) $row['first_seen']) ?></td>
-                        <td><?= $e((string) $row['last_seen']) ?></td>
+                        <td class="sd-time"><?= $e($when(is_string($row['first_seen'] ?? null) ? $row['first_seen'] : null)) ?></td>
+                        <td class="sd-time"><?= $e($when(is_string($row['last_seen'] ?? null) ? $row['last_seen'] : null)) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

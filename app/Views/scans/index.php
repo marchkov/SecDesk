@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
+/** @var callable(?string): string $when */
 /** @var array<string, mixed> $scans */
 /** @var array<string, mixed> $batches */
 /** @var array<string, mixed> $pageQuery */
@@ -35,8 +36,8 @@ $batchRows = is_array($batches['rows'] ?? null) ? $batches['rows'] : [];
                 <?php foreach ($scanRows as $scan): ?>
                     <tr>
                         <td><a href="/scans/<?= $e((string) $scan['id']) ?>"><?= $e((string) $scan['name']) ?></a></td>
-                        <td><?= $e((string) ($scan['started_at'] ?? '')) ?></td>
-                        <td><?= $e((string) $scan['imported_at']) ?></td>
+                        <td class="sd-time"><?= $e($when(is_string($scan['started_at'] ?? null) ? $scan['started_at'] : null)) ?></td>
+                        <td class="sd-time"><?= $e($when(is_string($scan['imported_at'] ?? null) ? $scan['imported_at'] : null)) ?></td>
                         <td><?= $e((string) ($scan['original_filename'] ?? '')) ?></td>
                         <td><?= $e((string) $scan['hosts']) ?></td>
                         <td><?= $e((string) $scan['critical']) ?></td>
@@ -55,7 +56,7 @@ $batchRows = is_array($batches['rows'] ?? null) ? $batches['rows'] : [];
         <section class="mb-3<?= (int) $batch['id'] === $highlight ? ' sd-callout' : '' ?>">
             <strong><?= $e($t('scans.batch')) ?> <?= $e((string) $batch['id']) ?></strong>
             <?php $batchKey = 'import.batch.' . (string) $batch['status']; ?>
-            <?= $e($t($batchKey) === $batchKey ? (string) $batch['status'] : $t($batchKey)) ?> · <?= $e((string) $batch['created_at']) ?> · <?= $e((string) $batch['username']) ?>
+            <?= $e($t($batchKey) === $batchKey ? (string) $batch['status'] : $t($batchKey)) ?> · <span class="sd-time"><?= $e($when(is_string($batch['created_at'] ?? null) ? $batch['created_at'] : null)) ?></span> · <?= $e((string) $batch['username']) ?>
             <ul class="mb-0">
                 <?php foreach ($batch['files'] as $file): ?>
                     <li>

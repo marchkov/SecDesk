@@ -12,6 +12,9 @@
 - MIT License for SecDesk (`LICENSE`), Bootstrap vendor license file, and `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE`.
 
 ### Changed
+- Asset tables, filters, and host pages show one label: the stored hostname or FQDN, otherwise one unambiguous NetBIOS computer name, otherwise the IP. NetBIOS stays a display fallback.
+- Human-readable times use `Y-m-d H:i` in the application timezone. Stored timestamps, comparisons, filters, and exports keep full UTC precision.
+- The signed-in layout uses 95% of the viewport, matching the navigation bar. Login and installation stay narrow. Table headers stay in the table instead of overlapping the first row.
 - `composer.json` license is MIT. README documents the license and third-party notices.
 - The default import batch size is 100 files. Duplicate-only batches are Skipped. A mix of imported files and duplicates is Completed with skipped files. The application timezone defaults to Europe/Prague. Database timestamps stay UTC.
 - Main navigation uses a 95% bar: Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import stay primary. Users, Settings, Database, Updates, and Audit are under Administration. Profile and Logout are under the user menu. Language, theme, the active section, and a collapsed menu are preserved.

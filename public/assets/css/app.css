@@ -4,9 +4,15 @@ body {
 }
 
 .sd-shell {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 1.5rem;
+  width: 95%;
+  max-width: 95%;
+  margin-inline: auto;
+  padding: 1.5rem 0;
+}
+
+.sd-narrow {
+  width: min(42rem, 95%);
+  max-width: 42rem;
 }
 
 .sd-card {
@@ -73,10 +79,11 @@ body {
 }
 
 .sd-sticky-head th {
-  position: sticky;
-  top: 3.6rem;
-  z-index: 2;
   background: var(--bs-body-bg);
+}
+
+.sd-time {
+  white-space: nowrap;
 }
 
 .sd-table {

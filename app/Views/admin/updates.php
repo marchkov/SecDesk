@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
+/** @var callable(?string): string $when */
 /** @var array<string, mixed> $state */
 /** @var array<string, mixed> $maintenance */
 /** @var list<array<string, mixed>> $history */
@@ -116,6 +117,7 @@ $plan = is_array($state['plan'] ?? null) ? $state['plan'] : null;
     <?php endif; ?>
 
     <h2 class="h5"><?= $e($t('updates.history')) ?></h2>
+    <div class="table-responsive">
     <table class="table table-striped table-hover align-middle sd-table">
         <thead>
         <tr>
@@ -129,7 +131,7 @@ $plan = is_array($state['plan'] ?? null) ? $state['plan'] : null;
         <tbody>
         <?php foreach ($history as $row): ?>
             <tr>
-                <td><?= $e((string) ($row['created_at'] ?? '')) ?></td>
+                <td class="sd-time"><?= $e($when(is_string($row['created_at'] ?? null) ? $row['created_at'] : null)) ?></td>
                 <td><?= $e((string) ($row['from_version'] ?? '')) ?></td>
                 <td><?= $e((string) ($row['to_version'] ?? '')) ?></td>
                 <td><?= $e((string) ($row['source'] ?? '')) ?></td>
@@ -138,4 +140,5 @@ $plan = is_array($state['plan'] ?? null) ? $state['plan'] : null;
         <?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 </div>

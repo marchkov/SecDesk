@@ -15,7 +15,7 @@ declare(strict_types=1);
     <h2 class="h5"><?= $e($t('networks.hosts')) ?></h2>
     <ul>
         <?php foreach ($network['hosts'] as $host): ?>
-            <li><a href="/hosts/<?= $e((string) $host['id']) ?>"><?= $e((string) ($host['hostname'] ?: $host['display_name'])) ?></a></li>
+            <li><a href="/hosts/<?= $e((string) $host['id']) ?>"><?= $e((string) ($host['label'] ?? '')) ?></a></li>
         <?php endforeach; ?>
     </ul>
     <h2 class="h5"><?= $e($t('networks.findings')) ?></h2>
@@ -24,7 +24,7 @@ declare(strict_types=1);
             <li>
                 <a href="/vulnerabilities/<?= $e((string) $finding['id']) ?>"><?= $e((string) $finding['plugin_id']) ?> <?= $e((string) $finding['plugin_name']) ?></a>
                 · <?= $e($t('severity.' . (string) $finding['current_severity'])) ?>
-                · <?= $e((string) $finding['display_name']) ?>
+                · <?= $e((string) ($finding['label'] ?? '')) ?>
             </li>
         <?php endforeach; ?>
     </ul>

@@ -63,6 +63,7 @@ return [
     'database.title' => 'Database information',
     'database.readonly' => 'This page is read-only. Full database migration is planned for 0.6.0.',
     'audit.title' => 'Audit log',
+    'audit.time' => 'Time',
     'profile.title' => 'Profile',
     'profile.change_password' => 'Change password',
     'profile.current_password' => 'Current password',

@@ -41,6 +41,7 @@ use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
+use SecDesk\Support\AppTime;
 use SecDesk\Support\ClientIpResolver;
 use SecDesk\Support\Escaper;
 use SecDesk\Support\Https;
@@ -269,6 +270,11 @@ final class Application
         $_SESSION['locale'] = $locale;
         $this->translator = Translator::load($this->root, $locale);
         $this->view = new View($this->root . '/app/Views', $this->translator);
+        $zone = AppTime::DEFAULT_ZONE;
+        if ($this->installed && $this->settings !== null) {
+            $zone = AppTime::normalizeZone($this->settings->get('app.timezone', AppTime::DEFAULT_ZONE));
+        }
+        $this->view->setTimezone($zone);
 
         return $request;
     }

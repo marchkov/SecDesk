@@ -13,6 +13,7 @@ $networks = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
     <?php if ($networks === []): ?>
         <p><?= $e($t('networks.none')) ?></p>
     <?php else: ?>
+        <div class="table-responsive">
         <table class="table table-striped table-hover align-middle sd-table">
             <thead class="sd-sticky-head">
             <tr>
@@ -35,6 +36,7 @@ $networks = is_array($pageData['rows'] ?? null) ? $pageData['rows'] : [];
             <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
         <?php $pageAction = '/networks'; require __DIR__ . '/../partials/pagination.php'; ?>
     <?php endif; ?>
 </div>

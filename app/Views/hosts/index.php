@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
+/** @var callable(?string): string $when */
 /** @var array{rows:list<array<string,mixed>>,page:int,pages:int} $pageData */
 ?>
 <div class="sd-card">
@@ -17,6 +18,7 @@ declare(strict_types=1);
     <?php if ($pageData['rows'] === []): ?>
         <p><?= $e($t('hosts.none')) ?></p>
     <?php else: ?>
+        <div class="table-responsive">
         <table class="table table-striped table-hover align-middle sd-table">
             <thead class="sd-sticky-head">
             <tr>
@@ -30,10 +32,10 @@ declare(strict_types=1);
             <tbody>
             <?php foreach ($pageData['rows'] as $host): ?>
                 <tr>
-                    <td><a href="/hosts/<?= $e((string) $host['id']) ?>"><?= $e((string) ($host['hostname'] ?: $host['display_name'])) ?></a></td>
+                    <td><a href="/hosts/<?= $e((string) $host['id']) ?>"><?= $e((string) ($host['label'] ?? '')) ?></a></td>
                     <td><?= $e(implode(', ', array_map(static fn (array $a): string => (string) $a['address'], $host['addresses']))) ?></td>
                     <td><?= $e(implode(', ', $host['networks'])) ?></td>
-                    <td><?= $e((string) ($host['last_seen'] ?? '')) ?></td>
+                    <td class="sd-time"><?= $e($when(isset($host['last_seen']) && is_string($host['last_seen']) ? $host['last_seen'] : null)) ?></td>
                     <td>
                         <?php foreach (['critical', 'high', 'medium', 'low'] as $severity): ?>
                             <?= $e($t('severity.' . $severity)) ?> <?= $e((string) ($host['severities'][$severity] ?? 0)) ?>
@@ -43,6 +45,7 @@ declare(strict_types=1);
             <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
         <?php $pageAction = '/hosts'; require __DIR__ . '/../partials/pagination.php'; ?>
     <?php endif; ?>
 </div>

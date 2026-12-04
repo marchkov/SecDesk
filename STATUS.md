@@ -1,7 +1,7 @@
 # Current status
-Date: 2026-12-03
+Date: 2026-12-04
 Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: import refinements for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Page size, mixed file selection, scan timestamps, and Nessus hostname enrichment. Not merged or published. The next step is practical acceptance on the Oracle test environment.
+Latest focus: display names, compact timestamps, and layout width for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Schema remains 7. Not merged or published. The next step is practical acceptance on the Oracle test environment.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
@@ -92,6 +92,11 @@ Scan Start Date, including `2026/11/5 2:57 EST (UTC -05:00)`, becomes `2026-11-0
 Local check, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `NessusTimeTest`, `FunctionalFixesTest`, `NessusImportTest`, `MigrationManagerTest`, `UpgradeRoutesTest`, and `FoundationHttpTest` passed on SQLite (227 assertions). MariaDB cases were skipped because MariaDB is not configured here. The full SQLite group still fails the known Windows updater directory-mode errors. A disposable server confirmed the Czech dark dashboard, English light theme, import drop zone, settings, severity filter, sticky navigation, page 2 of networks (`26–45 of 45`), the Administration menu, and a 390px layout without horizontal overflow. The local PHP development binary advertises 20 files and 2 MB because those are its `max_file_uploads` and `upload_max_filesize` values. The screenshot tool could not present a browser frame, so theme images are not attached.
 
 Linux CI on `d79a965` failed Quality: MariaDB `DATETIME(6)` returned `2026-11-05 07:57:00.000000`. `AppTime::normalizeUtc()` strips fractional seconds for both engines; `fromUtc` and the functional-fix helper use it.
+
+### Display and layout
+Pages resolve an asset label when they are read: stored hostname or FQDN, otherwise one unambiguous NetBIOS computer name, otherwise the IP. Existing rows change immediately. NetBIOS is not a hostname key and does not merge assets. Human-readable times use `Y-m-d H:i` in the application timezone. Stored UTC values are unchanged. The signed-in content width is 95%. Login and installation stay narrow. Table headers are ordinary so they cannot cover the first row inside a horizontally scrolling table. Wide tables scroll inside the page instead of widening it.
+
+Local check, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `DisplayRefinementTest` passed on SQLite and MariaDB 11.4 (5 tests, 51 assertions). The full PHPUnit run was 148 tests and 904 assertions. It still reports the known Windows updater directory-mode errors (25) and the two `ConcurrentLastAdmin` failures from a child PHP process that does not load mbstring or pdo_mysql. Twelve POSIX tests were skipped. A disposable server confirmed the hostname, NetBIOS, and IP labels, `2026-11-11 11:38` in Europe/Prague, headers in normal flow before and after scrolling, light and dark themes, a 95% content width at 1440px, a 420px login card, a 390px host list that does not widen the page, host page 2 (`26–33 of 33`), and the import drop zone. No file was uploaded in that browser pass.
 
 ## Next
 Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.

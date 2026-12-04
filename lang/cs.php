@@ -63,6 +63,7 @@ return [
     'database.title' => 'Informace o databázi',
     'database.readonly' => 'Tato stránka je pouze pro čtení. Plná migrace databáze je plánována ve verzi 0.6.0.',
     'audit.title' => 'Auditní log',
+    'audit.time' => 'Čas',
     'profile.title' => 'Profil',
     'profile.change_password' => 'Změna hesla',
     'profile.current_password' => 'Současné heslo',
