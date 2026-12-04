@@ -1,4 +1,5 @@
 # Functional requirements
+Implemented scope is 0.1 and 0.2 in ROADMAP.md. Later items in this document are planning milestones, not a claim that they exist in 0.2.0-alpha.1.
 ## Deployment and operations
 - Primary deployment: internal corporate LAN / VPN. No public inbound Internet access required.
 - Direct HTTPS (Apache / PHP-FPM, optional aaPanel) is the primary scenario; reverse proxy and Cloudflare are optional.
@@ -20,4 +21,4 @@
 - Comparison: new/persistent/not detected/reopened/not verified, comparable scan coverage and history. No resolution from silence.
 - Inventory: packages, versions, services, ports, OS and source freshness. Wazuh optional, not needed for Nessus use.
 - Reports: filtered CSV, printable HTML, later PDF; trends, new/resolved/accepted/overdue. Notifications later via SMTP/Teams/webhook/in-app (organization-controlled endpoints only).
-- Administration: audit history, portable backup/restore and DB switch, integration settings; safe upgrade migrations and rollback plan; future online/offline updater.
+- Administration: audit history, portable backup/restore and DB switch, integration settings; safe upgrade migrations and rollback plan. The updater shipped in 0.1.0-alpha.3. Online updates stay disabled. Portable database migration remains planned and is not milestone 0.6.

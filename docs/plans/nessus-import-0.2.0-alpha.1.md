@@ -21,11 +21,11 @@ Import Nessus CSV exports into a canonical vulnerability model and show a basic 
 
 ## Not in this version
 
-- Remediation workflow, tasks, accepted risk, and bulk status changes (0.4.0). New findings are stored as `open` only.
-- Scan comparison, “not detected”, and trends (0.5.0). Absence of a row is not treated as fixed.
-- Wazuh sync, package inventory, and correlation across sources (0.7.0 and 0.8.0).
+- Remediation workflow, tasks, accepted risk, and bulk status changes (0.4). New findings are stored as `open` only.
+- Scan comparison, “not detected”, and trends (0.5). Absence of a row is not treated as fixed.
+- Wazuh CSV import, asset groups, and source correlation (0.3). Read-only API synchronization (0.6).
 - HTML or PDF Nessus reports.
-- Reports, notifications, and LDAP.
+- Reports and notifications (0.8). LDAP (0.9). CESNET CyberFeed (0.7).
 - Enabling online updates or changing the alpha.3 updater gate.
 - Production sizing or deployment of this version.
 

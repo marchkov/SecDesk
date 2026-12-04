@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-alpha.1 — 2026-12-04
+
+Practical acceptance of commit `3985dbd` is recorded in STATUS.md. This version is not merged and not published.
 
 ### Added
 - Nessus CSV import for v0.2.0-alpha.1: multi-file upload, per-file preview, VLAN suggestion, and one transaction per accepted file.
@@ -8,7 +10,7 @@
 - Administration → Settings → Import exposes batch, size, row, host, and preview limits. The import page shows the effective PHP-capped values.
 - Drag-and-drop CSV selection, native date and time fields, sticky navigation, local Lucide icons, dashboard severity and network charts, and shared table pagination.
 - Dashboard, Networks, Hosts, Vulnerabilities, and Scans views with severity counts, filters, and finding history.
-- Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations.
+- Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations. Schema 7 stores the preferred page size.
 - MIT License for SecDesk (`LICENSE`), Bootstrap vendor license file, and `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE`.
 
 ### Changed
@@ -31,6 +33,14 @@
 - Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.
 - Original CSVs are retained outside the web root unless the operator opts out. Duplicate file hashes cannot commit twice.
 - Imported text is escaped. Import commits pause while updater maintenance is on.
+
+### Limitations
+- The same NetBIOS computer name cannot be stored for two assets. The identity key is unique per source and kind, so the second device stays separate and shows its IP.
+- Manual display-name overrides are not implemented.
+- Table headers are intentionally ordinary. They are not sticky.
+- Import processing remains synchronous.
+- On Windows, the updater directory-mode tests and `ConcurrentLastAdminTest` still fail for local PHP process reasons. Linux CI is the verification for those tests.
+- A native updater transition from this accepted build to the next version has not been practically tested. The Oracle deployment was reconciled manually.
 
 ## 0.1.0-alpha.3 — 2026-12-03
 

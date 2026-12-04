@@ -1,7 +1,7 @@
 # Current status
 Date: 2026-12-04
-Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`.
-Latest focus: display names, compact timestamps, and layout width for v0.2.0-alpha.1 on `feature/nessus-import`, PR #5. Schema remains 7. Not merged or published. The next step is practical acceptance on the Oracle test environment.
+Current phase: 0.2.0 Nessus Import — **v0.2.0-alpha.1** on `feature/nessus-import`, PR #5.
+Latest focus: release preparation. Practical acceptance of application commit `3985dbd80cb45526ed65bed481c22f311d59d17b` is recorded below. Version remains 0.2.0-alpha.1. Schema remains 7. Not merged and not published.
 
 ## 0.1.0-alpha.2
 Owner UAT accepted (PHP 8.5 / Apache / aaPanel / SQLite). Release: https://github.com/marchkov/SecDesk/releases/tag/v0.1.0-alpha.2
@@ -73,7 +73,7 @@ PHP 8.5.1. PHPStan reports no errors. PHPCS reports no errors. `NessusImportTest
 The full local PHPUnit run still reports the existing Windows updater errors: privileged directories cannot be hardened to mode 0750. Those tests belong to Linux CI. They are not a Nessus result.
 
 ### Verified in CI
-Linux CI on `a0e1805` passed for PHP 8.4 and PHP 8.5: 126 tests, 863 assertions, SQLite and MariaDB. https://github.com/marchkov/SecDesk/actions/runs/47085135897. The portable package built from that commit is https://github.com/marchkov/SecDesk/actions/runs/47085136039. The 0.2.0 roadmap checkbox stays open until the owner accepts the application. No real reports were used.
+Linux CI on `a0e1805` passed for PHP 8.4 and PHP 8.5: 126 tests, 863 assertions, SQLite and MariaDB. https://github.com/marchkov/SecDesk/actions/runs/47085135897. The portable package built from that commit is https://github.com/marchkov/SecDesk/actions/runs/47085136039. No real reports were used.
 
 ### Oracle UAT
 Owner UAT of the offline upgrade from schema 5 to schema 6: migration and the runtime health check (8/8) passed. The five new sections returned HTTP 500 with the text "Access denied." The dashboard, which lives in a directory created at install, still opened.
@@ -98,7 +98,25 @@ Pages resolve an asset label when they are read: stored hostname or FQDN, otherw
 
 Local check, PHP 8.5.1 on Windows: PHPStan and PHPCS reported no errors. `DisplayRefinementTest` passed on SQLite and MariaDB 11.4 (5 tests, 51 assertions). The full PHPUnit run was 148 tests and 904 assertions. It still reports the known Windows updater directory-mode errors (25) and the two `ConcurrentLastAdmin` failures from a child PHP process that does not load mbstring or pdo_mysql. Twelve POSIX tests were skipped. A disposable server confirmed the hostname, NetBIOS, and IP labels, `2026-11-11 11:38` in Europe/Prague, headers in normal flow before and after scrolling, light and dark themes, a 95% content width at 1440px, a 420px login card, a 390px host list that does not widen the page, host page 2 (`26–33 of 33`), and the import drop zone. No file was uploaded in that browser pass.
 
-Linux CI on `3985dbd` passed for PHP 8.4 and PHP 8.5, SQLite and MariaDB: push https://github.com/marchkov/SecDesk/actions/runs/47320451563 (PHP 8.4 job 144998290119, PHP 8.5 job 144998290561) and pull request https://github.com/marchkov/SecDesk/actions/runs/47320463281. The portable package builds succeeded: push https://github.com/marchkov/SecDesk/actions/runs/47320451583 artifact 15831694470, pull request https://github.com/marchkov/SecDesk/actions/runs/47320463392 artifact 15833730133. Each workflow verified the inner ZIP with `sha256sum -c`. The artifact download requires authentication, so the inner ZIP hash was not read from here. Not merged and not published.
+Linux CI on `3985dbd` passed for PHP 8.4 and PHP 8.5, SQLite and MariaDB: push https://github.com/marchkov/SecDesk/actions/runs/47320451563 (PHP 8.4 job 144998290119, PHP 8.5 job 144998290561) and pull request https://github.com/marchkov/SecDesk/actions/runs/47320463281. The portable package builds succeeded: push https://github.com/marchkov/SecDesk/actions/runs/47320451583 artifact 15831694470, pull request https://github.com/marchkov/SecDesk/actions/runs/47320463392 artifact 15833730133. Each workflow verified the inner ZIP with `sha256sum -c`. The artifact download requires authentication, so the inner ZIP hash was not read from here.
+
+### Practical acceptance
+Owner acceptance, 2026-12-04, of application commit `3985dbd80cb45526ed65bed481c22f311d59d17b` on the existing Oracle AlmaLinux test environment. Feature development for this version is frozen.
+
+Confirmed results:
+
+- Final UI acceptance: 8/8.
+- Runtime health check: 8/8.
+- Database schema: 7.
+- Installed release integrity: 222/222 managed files verified.
+- Installed inventory manually reconciled against the verified release manifest.
+- Privileged Workspace validation passed.
+- Protected recovery and health-check tools match the packaged files.
+- Previous recovery points and historical update journal preserved.
+- Maintenance mode disabled.
+- Oracle deployment remains operational.
+
+This acceptance used a manual deployment and a manual inventory reconciliation. It is not a successful native updater operation. A native update from this final build to the next version has not been practically tested.
 
 ## Next
-Owner review and manual UAT of the pull request. Do not merge, publish a release, or deploy from this step. Do not commit real vulnerability reports or institutional infrastructure data.
+Owner decision on merge and publication. Do not merge PR #5, create a release tag, or publish a release without explicit approval. Do not commit real vulnerability reports or institutional infrastructure data.
