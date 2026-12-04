@@ -50,6 +50,7 @@ final class FilesystemMetadata
         foreach (
             [
                 'composer.json', 'composer.lock', 'CHANGELOG.md', 'README.md', 'LICENSE',
+                'THIRD_PARTY_NOTICES.md',
                 'ARCHITECTURE.md', 'REQUIREMENTS.md', 'SECURITY.md', 'DATABASE.md',
                 'CONTEXT.md', 'AGENTS.md', 'STATUS.md', 'ROADMAP.md',
             ] as $file
@@ -121,6 +122,54 @@ final class FilesystemMetadata
             return;
         }
         $this->applyDualIdentityDefaultsForAbsolute($path, $relative, $config);
+    }
+
+    /**
+     * Directories created during apply must be traversable by the runtime user.
+     * mkdir() applies the process umask, so a new tree can be mode 0700 while
+     * replaced files were chmod'd to 0640. Repair that, then copy the parent
+     * SELinux label when enforcing. Do not chmod a directory that already has
+     * the dual-identity mode and group; that would disturb ACLs such as Caddy
+     * on public/.
+     *
+     * @param array<string, mixed> $config
+     */
+    public function ensureRuntimeDirectory(string $absolutePath, string $relative, array $config): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows' && $this->directoryNeedsRepair($absolutePath, $relative, $config)) {
+            $this->applyDualIdentityDefaultsForAbsolute($absolutePath, $relative, $config);
+        }
+        $this->inheritSecurityContext($absolutePath);
+    }
+
+    /**
+     * Match the parent directory's SELinux label. No-op without SELinux.
+     * A failure is fatal only while enforcing, so an upgraded tree cannot
+     * report success while PHP-FPM is still denied the new files.
+     */
+    public function inheritSecurityContext(string $path): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !is_dir('/sys/fs/selinux')) {
+            return;
+        }
+        $parent = dirname($path);
+        if ($parent === $path || !file_exists($parent) || !file_exists($path) || is_link($path)) {
+            return;
+        }
+        $chcon = is_executable('/usr/bin/chcon') ? '/usr/bin/chcon' : '';
+        if ($chcon === '') {
+            if ($this->selinuxEnforcing()) {
+                throw new RuntimeException('SELinux is enforcing and chcon is unavailable for ' . $path);
+            }
+            return;
+        }
+        $command = $chcon . ' --reference=' . escapeshellarg($parent) . ' ' . escapeshellarg($path) . ' 2>&1';
+        $output = [];
+        $code = 1;
+        exec($command, $output, $code);
+        if ($code !== 0 && $this->selinuxEnforcing()) {
+            throw new RuntimeException('Unable to match the parent SELinux label for ' . $path);
+        }
     }
 
     /**
@@ -386,6 +435,43 @@ final class FilesystemMetadata
         if ($code !== 0) {
             throw new RuntimeException('setfacl failed for ' . $path . ': ' . trim($stderr));
         }
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function directoryNeedsRepair(string $absolutePath, string $relative, array $config): bool
+    {
+        if (!is_dir($absolutePath) || is_link($absolutePath)) {
+            return false;
+        }
+        $perms = fileperms($absolutePath);
+        if ($perms === false) {
+            return true;
+        }
+        $posix = str_replace('\\', '/', $relative);
+        $want = str_starts_with($posix, 'storage/') ? 0770 : 0750;
+        if (($perms & 0777) !== $want) {
+            return true;
+        }
+        $gid = $this->runtimeGid($config);
+        if ($gid === null || !function_exists('filegroup')) {
+            return false;
+        }
+        $current = @filegroup($absolutePath);
+        return !is_int($current) || $current !== $gid;
+    }
+
+    private function selinuxEnforcing(): bool
+    {
+        $getenforce = is_executable('/usr/sbin/getenforce') ? '/usr/sbin/getenforce' : '';
+        if ($getenforce === '') {
+            return false;
+        }
+        $output = [];
+        $code = 1;
+        exec($getenforce . ' 2>/dev/null', $output, $code);
+        return $code === 0 && isset($output[0]) && strcasecmp(trim($output[0]), 'Enforcing') === 0;
     }
 
     /**

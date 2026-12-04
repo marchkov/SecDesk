@@ -19,12 +19,12 @@ $theme = Theme::normalize(isset($theme) ? (string) $theme : null);
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
-<header class="sd-shell pb-0">
+<header class="sd-shell sd-narrow pb-0">
     <div class="d-flex justify-content-end">
         <?php require __DIR__ . '/../partials/theme-switcher.php'; ?>
     </div>
 </header>
-<main class="sd-shell">
+<main class="sd-shell sd-narrow">
     <h1 class="mb-4"><?= $e($t('install.title')) ?></h1>
     <?= $content ?>
 </main>

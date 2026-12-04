@@ -6,6 +6,7 @@ namespace SecDesk\Repositories;
 
 use PDO;
 use SecDesk\Support\Clock;
+use SecDesk\Support\PageWindow;
 
 final class AuditRepository
 {
@@ -67,5 +68,30 @@ final class AuditRepository
         /** @var list<array<string, mixed>> $rows */
         $rows = $statement->fetchAll();
         return $rows;
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array{rows:list<array<string,mixed>>,page:int,pages:int,per_page:int,total:int,offset:int,from:int,to:int}
+     */
+    public function page(array $query): array
+    {
+        $count = $this->pdo->query('SELECT COUNT(*) FROM audit_log');
+        $total = $count === false ? 0 : (int) $count->fetchColumn();
+        $window = PageWindow::slice($total, PageWindow::number($query['page'] ?? 1), PageWindow::size($query['per_page'] ?? null));
+        $statement = $this->pdo->query(
+            'SELECT a.*, u.username AS actor_username
+             FROM audit_log a
+             LEFT JOIN users u ON u.id = a.actor_user_id
+             ORDER BY a.id DESC
+             LIMIT ' . $window['per_page'] . ' OFFSET ' . $window['offset']
+        );
+        if ($statement === false) {
+            return ['rows' => []] + $window;
+        }
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $statement->fetchAll();
+
+        return ['rows' => $rows] + $window;
     }
 }

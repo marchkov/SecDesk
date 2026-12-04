@@ -55,11 +55,23 @@ HTTPS is required for the installer unless isolated local development explicitly
 4. Database engine selection (SQLite default, MariaDB supported)
 5. Database connection validation (SQLite probe does not create the target file; refuses non-empty targets; SQLite paths must stay under `storage/` outside `public/`)
 6. Initial administrator (min password length 12, no defaults; password hashed before session persistence)
-7. Language (cs default) / timezone / theme (dark default)
+7. Language (cs default) / timezone (Europe/Prague for this deployment) / theme (dark default)
 8. Summary → write config atomically, migrate schema, lock installer
 9. Redirect to `/login`
 
 After success, `storage/install/installed.lock` is written and the setup token is removed. `/install` redirects to login.
+
+## Nessus batch uploads
+
+The application default is 100 files per batch, 32 MiB per file. PHP still drops files beyond its own limits, so a 100-file batch needs at least:
+
+```ini
+max_file_uploads = 100
+upload_max_filesize = 32M
+post_max_size = 256M
+```
+
+Administration → Settings → Import cannot advertise a higher capacity than those PHP values. `post_max_size` must cover the whole batch, not one file.
 
 ## Transport security for setup secrets
 

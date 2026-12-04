@@ -1,6 +1,46 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-alpha.1 — 2026-12-04
+
+Practical acceptance of commit `3985dbd` is recorded in STATUS.md. This version is not merged and not published.
+
+### Added
+- Nessus CSV import for v0.2.0-alpha.1: multi-file upload, per-file preview, VLAN suggestion, and one transaction per accepted file.
+- Import recognizes `Scan Start Date`, including a numeric UTC offset, and shows that time in the application timezone.
+- Administration → Settings → Import exposes batch, size, row, host, and preview limits. The import page shows the effective PHP-capped values.
+- Drag-and-drop CSV selection, native date and time fields, sticky navigation, local Lucide icons, dashboard severity and network charts, and shared table pagination.
+- Dashboard, Networks, Hosts, Vulnerabilities, and Scans views with severity counts, filters, and finding history.
+- Schema 6 on SQLite and MariaDB for networks, assets, scans, findings, and observations. Schema 7 stores the preferred page size.
+- MIT License for SecDesk (`LICENSE`), Bootstrap vendor license file, and `THIRD_PARTY_NOTICES.md`. Portable packages require `LICENSE`.
+
+### Changed
+- Asset tables, filters, and host pages show one label: the stored hostname or FQDN, otherwise one unambiguous NetBIOS computer name, otherwise the IP. NetBIOS stays a display fallback.
+- Human-readable times use `Y-m-d H:i` in the application timezone. Stored timestamps, comparisons, filters, and exports keep full UTC precision.
+- The signed-in layout uses 95% of the viewport, matching the navigation bar. Login and installation stay narrow. Table headers stay in the table instead of overlapping the first row.
+- `composer.json` license is MIT. README documents the license and third-party notices.
+- The default import batch size is 100 files. Duplicate-only batches are Skipped. A mix of imported files and duplicates is Completed with skipped files. The application timezone defaults to Europe/Prague. Database timestamps stay UTC.
+- Main navigation uses a 95% bar: Dashboard, Networks, Hosts, Vulnerabilities, Scans, and Import stay primary. Users, Settings, Database, Updates, and Audit are under Administration. Profile and Logout are under the user menu. Language, theme, the active section, and a collapsed menu are preserved.
+- An upgrade creates or repairs new directories so the runtime user can traverse them. `mkdir` no longer leaves umask `0700` directories, and enforcing SELinux copies the parent label onto those paths.
+
+### Fixed
+- Networks, Hosts, Vulnerabilities, Scans, and Import no longer fail after an upgrade from schema 5 when the new view directories were not group-traversable. An unexpected failure is no longer reported as "Access denied." Authorization failures stay HTTP 403.
+- Rows per page submits from `app.js`. The control no longer depends on an inline handler blocked by Content Security Policy.
+- A mixed drop of CSV, PDF, and HTML keeps the CSV files and skips the rest. Batch limits count the CSV files.
+- Different host start times in one Nessus report set the scan start to the earliest time and keep each host time. A real contradiction still requires an explicit choice. Every preview states whether the time was detected, derived, missing, conflicting, or typed.
+- Plugin 12053, 46180, and 10150 can name an IP-only host. The asset id is kept, aliases stay searchable, and a conflicting name is not overwritten.
+
+### Security
+- Previews stay outside `public/` and belong to the signed-in user. Acceptance rechecks permission, CSRF, file hash, and options.
+- Original CSVs are retained outside the web root unless the operator opts out. Duplicate file hashes cannot commit twice.
+- Imported text is escaped. Import commits pause while updater maintenance is on.
+
+### Limitations
+- The same NetBIOS computer name cannot be stored for two assets. The identity key is unique per source and kind, so the second device stays separate and shows its IP.
+- Manual display-name overrides are not implemented.
+- Table headers are intentionally ordinary. They are not sticky.
+- Import processing remains synchronous.
+- On Windows, the updater directory-mode tests and `ConcurrentLastAdminTest` still fail for local PHP process reasons. Linux CI is the verification for those tests.
+- A native updater transition from this accepted build to the next version has not been practically tested. The Oracle deployment was reconciled manually.
 
 ## 0.1.0-alpha.3 — 2026-12-03
 

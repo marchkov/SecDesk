@@ -11,6 +11,7 @@ final class Request
      * @param array<string, mixed> $body
      * @param array<string, mixed> $server
      * @param array<string, mixed> $cookies
+     * @param array<string, mixed> $files
      */
     public function __construct(
         private readonly string $method,
@@ -20,6 +21,7 @@ final class Request
         private readonly array $server,
         private readonly array $cookies,
         private readonly ?string $resolvedClientIp = null,
+        private readonly array $files = [],
     ) {
     }
 
@@ -35,7 +37,8 @@ final class Request
             $this->body,
             $this->server,
             $this->cookies,
-            $clientIp
+            $clientIp,
+            $this->files
         );
     }
 
@@ -59,7 +62,7 @@ final class Request
             }
         }
 
-        return new self($method, $path, $_GET, $body, $_SERVER, $_COOKIE);
+        return new self($method, $path, $_GET, $body, $_SERVER, $_COOKIE, null, $_FILES);
     }
 
     public function method(): string
@@ -158,6 +161,22 @@ final class Request
     public function body(): array
     {
         return $this->body;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function query(): array
+    {
+        return $this->query;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function files(): array
+    {
+        return $this->files;
     }
 
     /**

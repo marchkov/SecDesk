@@ -82,7 +82,20 @@ final class ConcurrentLastAdminTest extends TestCase
             2 => ['pipe', 'w'],
         ];
         $env = [];
-        foreach (['SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS', 'SECDESK_MARIADB_HOST', 'SECDESK_MARIADB_PORT', 'SECDESK_MARIADB_DATABASE', 'SECDESK_MARIADB_USER', 'SECDESK_MARIADB_PASSWORD', 'SystemRoot', 'PATH', 'PATHEXT', 'PHP_BINARY'] as $key) {
+        $forwarded = [
+            'SECDESK_ALLOW_DESTRUCTIVE_DB_TESTS',
+            'SECDESK_MARIADB_HOST',
+            'SECDESK_MARIADB_PORT',
+            'SECDESK_MARIADB_DATABASE',
+            'SECDESK_MARIADB_USER',
+            'SECDESK_MARIADB_PASSWORD',
+            'SystemRoot',
+            'PATH',
+            'PATHEXT',
+            'PHP_BINARY',
+            'PHPRC',
+        ];
+        foreach ($forwarded as $key) {
             $value = getenv($key);
             if (is_string($value) && $value !== '') {
                 $env[$key] = $value;

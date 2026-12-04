@@ -15,10 +15,10 @@ return [
         'env' => 'local',
         'debug' => false,
         'url' => 'https://secdesk.example.local',
-        'timezone' => 'UTC',
+        'timezone' => 'Europe/Prague',
         'locale' => 'cs',
         'theme' => 'dark',
-        'version' => '0.1.0-alpha.3',
+        'version' => '0.2.0-alpha.1',
     ],
 
     // Release updater (optional online; offline always available when packages are imported).
@@ -45,6 +45,15 @@ return [
         'health_check_php' => null, // e.g. '/usr/bin/php'
         // Optional non-setuid host helper (must not be setuid/setgid); usually null on AlmaLinux.
         'health_check_runner' => null,
+    ],
+
+    'import' => [
+        'max_file_bytes' => 33554432,
+        'max_rows' => 200000,
+        'max_files' => 100,
+        'max_hosts' => 20000,
+        'preview_ttl_seconds' => 3600,
+        'max_field_chars' => 200000,
     ],
 
     'database' => [

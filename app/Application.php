@@ -19,6 +19,8 @@ use SecDesk\Controllers\Admin\UpdatesController;
 use SecDesk\Controllers\Admin\UsersController;
 use SecDesk\Controllers\AuthController;
 use SecDesk\Controllers\DashboardController;
+use SecDesk\Controllers\ImportController;
+use SecDesk\Controllers\InventoryController;
 use SecDesk\Controllers\InstallController;
 use SecDesk\Controllers\ProfileController;
 use SecDesk\Controllers\LocaleController;
@@ -33,11 +35,13 @@ use SecDesk\Repositories\LoginAttemptRepository;
 use SecDesk\Repositories\SessionRepository;
 use SecDesk\Repositories\SettingsRepository;
 use SecDesk\Repositories\UpdateRepository;
+use SecDesk\Repositories\VulnerabilityReadRepository;
 use SecDesk\Repositories\UserRepository;
 use SecDesk\Services\ConfigWriter;
 use SecDesk\Services\InstallerService;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
+use SecDesk\Support\AppTime;
 use SecDesk\Support\ClientIpResolver;
 use SecDesk\Support\Escaper;
 use SecDesk\Support\Https;
@@ -266,12 +270,18 @@ final class Application
         $_SESSION['locale'] = $locale;
         $this->translator = Translator::load($this->root, $locale);
         $this->view = new View($this->root . '/app/Views', $this->translator);
+        $zone = AppTime::DEFAULT_ZONE;
+        if ($this->installed && $this->settings !== null) {
+            $zone = AppTime::normalizeZone($this->settings->get('app.timezone', AppTime::DEFAULT_ZONE));
+        }
+        $this->view->setTimezone($zone);
 
         return $request;
     }
 
     private function dispatch(Request $request): Response
     {
+        $this->view()->setRequestPath($request->path());
         $path = $request->path();
         $themeController = new ThemeController(
             $this->csrf(),
@@ -317,7 +327,21 @@ final class Application
 
         $router = new Router();
         $auth = new AuthController($this->auth(), $this->csrf(), $this->view(), $this->translator());
-        $dashboard = new DashboardController($this->view(), $this->gate(), $this->auth());
+        $read = new VulnerabilityReadRepository($this->pdo());
+        $dashboard = new DashboardController($this->view(), $this->gate(), $this->auth(), $read);
+        $inventory = new InventoryController($read, $this->view(), $this->gate(), $this->auth(), $this->translator(), $this->users());
+        $import = new ImportController(
+            $this->root,
+            $this->pdo(),
+            $this->config,
+            $this->audit(),
+            $this->gate(),
+            $this->auth(),
+            $this->csrf(),
+            $this->view(),
+            $this->translator(),
+            $this->settings()
+        );
         $users = new UsersController(
             $this->users(),
             $this->sessions(),
@@ -347,7 +371,7 @@ final class Application
             $this->view(),
             $this->translator()
         );
-        $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator());
+        $audit = new AuditController($this->audit(), $this->gate(), $this->auth(), $this->view(), $this->translator(), $this->users());
         $updates = new UpdatesController(
             $this->config,
             $this->root,
@@ -375,6 +399,18 @@ final class Application
         $router->post('/logout', fn () => $auth->logout($request));
         $router->get('/', fn () => $dashboard->index($request));
         $router->get('/dashboard', fn () => $dashboard->index($request));
+        $router->get('/networks', fn () => $inventory->networks($request));
+        $router->get('/networks/{id}', fn (array $p) => $inventory->network($request, (int) $p['id']));
+        $router->get('/hosts', fn () => $inventory->hosts($request));
+        $router->get('/hosts/{id}', fn (array $p) => $inventory->host($request, (int) $p['id']));
+        $router->get('/vulnerabilities', fn () => $inventory->findings($request));
+        $router->get('/vulnerabilities/{id}', fn (array $p) => $inventory->finding($request, (int) $p['id']));
+        $router->get('/scans', fn () => $inventory->scans($request));
+        $router->get('/scans/{id}', fn (array $p) => $inventory->scan($request, (int) $p['id']));
+        $router->get('/import', fn () => $import->index($request));
+        $router->post('/import', fn () => $import->stage($request));
+        $router->get('/import/{token}', fn (array $p) => $import->preview($request, (string) $p['token']));
+        $router->post('/import/{token}', fn (array $p) => $import->accept($request, (string) $p['token']));
         $router->get('/admin/users', fn () => $users->index($request));
         $router->post('/admin/users', fn () => $users->create($request));
         $router->post('/admin/users/{id}', fn (array $p) => $users->update($request, (int) $p['id']));
@@ -414,7 +450,7 @@ final class Application
         if ($debug) {
             return Response::text($exception->getMessage(), 500);
         }
-        return Response::html($this->renderError(500, 'error.forbidden'), 500);
+        return Response::html($this->renderError(500, 'error.server'), 500);
     }
 
     private function securityHeaders(Response $response): Response

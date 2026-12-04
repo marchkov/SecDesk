@@ -44,6 +44,8 @@ Privileged workspace holds: `update.lock`, `writers.lock` (pre-provisioned stabl
 
 Deploy must be a member of the runtime group so `chgrp` after atomic renames succeeds. World/`0777` shortcuts are not used.
 
+Directories that an upgrade creates, such as `app/Views/networks`, are `chmod`/`chgrp` after `mkdir`. `mkdir` alone keeps the process umask, so umask `0077` would leave them mode `0700` and PHP-FPM could not read the new screens. An existing directory that is not group-traversable is repaired the same way. When SELinux is enforcing, the new path copies its parent label with `chcon --reference`. That does not disable SELinux and does not relabel the rest of the tree. A clean install still needs the `restorecon` step in `docs/deployment-almalinux.md`.
+
 Containment also treats **supplementary groups** and POSIX **ACL write grants** (`getfacl`) as runtime-writable when present.
 
 `resources/` is part of the managed release inventory and recovery backup. MariaDB apply/rollback stays disabled until verified (`SECDESK_ALLOW_MARIADB_UPDATE=1` override). See `docs/updater-uat.md` for disposable SQLite UAT commands.

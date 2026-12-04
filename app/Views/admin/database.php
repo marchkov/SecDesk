@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var callable(string, array<string, scalar|null>=): string $t */
 /** @var callable(?string): string $e */
+/** @var callable(?string): string $when */
 /** @var string $driver */
 /** @var string $appVersion */
 /** @var int $version */
@@ -15,16 +16,18 @@ declare(strict_types=1);
     <p>Driver: <strong><?= $e((string) $driver) ?></strong></p>
     <p>Application version: <strong><?= $e((string) $appVersion) ?></strong></p>
     <p>Schema version: <strong><?= (int) $version ?></strong></p>
-    <table class="table">
-        <thead><tr><th>Version</th><th>Name</th><th>Applied at (UTC)</th></tr></thead>
+    <div class="table-responsive">
+    <table class="table table-striped table-hover align-middle sd-table">
+        <thead><tr><th>Version</th><th>Name</th><th><?= $e($t('audit.time')) ?></th></tr></thead>
         <tbody>
         <?php foreach ($applied as $row): ?>
             <tr>
                 <td><?= (int) $row['version'] ?></td>
                 <td><?= $e((string) $row['name']) ?></td>
-                <td><?= $e((string) $row['applied_at']) ?></td>
+                <td class="sd-time"><?= $e($when(is_string($row['applied_at'] ?? null) ? $row['applied_at'] : null)) ?></td>
             </tr>
         <?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 </div>

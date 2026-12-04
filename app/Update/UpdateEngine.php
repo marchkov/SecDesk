@@ -33,6 +33,7 @@ final class UpdateEngine
         'CHANGELOG.md',
         'README.md',
         'LICENSE',
+        'THIRD_PARTY_NOTICES.md',
         'ARCHITECTURE.md',
         'REQUIREMENTS.md',
         'SECURITY.md',
@@ -542,9 +543,8 @@ final class UpdateEngine
     {
         if (is_dir($dst)) {
             $this->deleteManagedInventoryFiles($dst, $manifest);
-        } else {
-            PathGuard::assertSafeDirectory($dst, true, 0750);
         }
+        $this->ensureDirectory($dst);
         $this->copyTree($src, $dst);
         unset($previousFiles);
     }
@@ -576,7 +576,7 @@ final class UpdateEngine
      */
     private function syncPublic(string $src, string $dst, ReleaseManifest $manifest, array $previousFiles): void
     {
-        PathGuard::assertSafeDirectory($dst, true, 0750);
+        $this->ensureDirectory($dst);
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($src, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::SELF_FIRST
@@ -591,7 +591,7 @@ final class UpdateEngine
             // Keep host maintenance page if package omits it mid-swap; prefer package copy when present.
             $target = $dst . '/' . $relative;
             if ($file->isDir()) {
-                PathGuard::assertSafeDirectory($target, true, 0750);
+                $this->ensureDirectory($target);
                 continue;
             }
             if (is_link($target)) {
@@ -616,7 +616,7 @@ final class UpdateEngine
                 throw new RuntimeException('Refusing to copy symlink from package.');
             }
             if ($file->isDir()) {
-                PathGuard::assertSafeDirectory($target, true, 0750);
+                $this->ensureDirectory($target);
                 continue;
             }
             $this->copyFile($file->getPathname(), $target);
@@ -625,8 +625,7 @@ final class UpdateEngine
 
     private function copyFile(string $src, string $dst): void
     {
-        $dir = dirname($dst);
-        PathGuard::assertSafeDirectory($dir, true, 0750);
+        $this->ensureDirectory(dirname($dst));
         $meta = new FilesystemMetadata();
         $preserved = is_file($dst) && !is_link($dst) ? $meta->captureEntry($dst) : null;
         $tmp = $dst . '.partial-' . bin2hex(random_bytes(4));
@@ -666,6 +665,44 @@ final class UpdateEngine
         if (!rename($tmp, $dst)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to publish file to ' . $dst);
+        }
+        (new FilesystemMetadata())->inheritSecurityContext($dst);
+    }
+
+    /**
+     * Create a managed directory and make it traversable by the runtime user.
+     * Existing directories are repaired when umask left them owner-only, and
+     * their SELinux label is aligned with the parent when SELinux is active.
+     */
+    private function ensureDirectory(string $absolute): void
+    {
+        $root = rtrim(str_replace('\\', '/', $this->paths->root()), '/');
+        $target = rtrim(str_replace('\\', '/', $absolute), '/');
+        if ($target === '' || $target === $root) {
+            return;
+        }
+        $missing = [];
+        $cursor = $target;
+        while ($cursor !== $root && !is_dir($cursor)) {
+            $missing[] = $cursor;
+            $parent = str_replace('\\', '/', dirname($cursor));
+            if ($parent === $cursor) {
+                break;
+            }
+            $cursor = $parent;
+        }
+        if (!is_dir($target)) {
+            PathGuard::assertSafeDirectory($absolute, true, 0750);
+        }
+        $meta = new FilesystemMetadata();
+        $config = is_array($this->installConfig) ? $this->installConfig : [];
+        $paths = $missing === [] ? [$target] : array_reverse($missing);
+        foreach ($paths as $created) {
+            if (!is_dir($created) || is_link($created)) {
+                continue;
+            }
+            $relative = ltrim(substr(str_replace('\\', '/', $created), strlen($root)), '/');
+            $meta->ensureRuntimeDirectory($created, $relative, $config);
         }
     }
 

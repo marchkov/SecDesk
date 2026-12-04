@@ -1,5 +1,9 @@
 # Development notes (Phase 0)
 
+## Licensing
+
+SecDesk is released under the MIT License (`LICENSE`). Keep `THIRD_PARTY_NOTICES.md` accurate when adding bundled assets. Portable packages built with `bin/build-release-package.php` must include `LICENSE`.
+
 ## Requirements
 
 - PHP 8.4+ (CI matrix: 8.4 and 8.5) with extensions: `pdo`, `mbstring`, `openssl`, `json`

@@ -4,14 +4,28 @@ declare(strict_types=1);
 
 namespace SecDesk\Services;
 
+use SecDesk\Support\AppTime;
 use SecDesk\Support\Escaper;
 
 final class View
 {
+    private string $requestPath = '/';
+    private string $timezone = AppTime::DEFAULT_ZONE;
+
     public function __construct(
         private readonly string $viewsPath,
         private readonly Translator $translator,
     ) {
+    }
+
+    public function setRequestPath(string $path): void
+    {
+        $this->requestPath = $path === '' ? '/' : $path;
+    }
+
+    public function setTimezone(string $timezone): void
+    {
+        $this->timezone = AppTime::normalizeZone($timezone);
     }
 
     /**
@@ -23,7 +37,10 @@ final class View
         if ($layout === null) {
             return $content;
         }
-        return $this->renderFile($layout, array_merge($data, ['content' => $content]));
+        return $this->renderFile($layout, array_merge($data, [
+            'content' => $content,
+            'navPath' => $data['navPath'] ?? $this->requestPath,
+        ]));
     }
 
     /**
@@ -38,6 +55,7 @@ final class View
 
         $t = fn (string $key, array $replace = []): string => $this->translator->get($key, $replace);
         $e = fn (?string $value): string => Escaper::html($value);
+        $data['when'] = fn (?string $value): string => AppTime::present($value, $this->timezone);
 
         extract($data, EXTR_SKIP);
         ob_start();

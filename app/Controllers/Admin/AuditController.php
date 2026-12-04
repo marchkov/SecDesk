@@ -11,6 +11,8 @@ use SecDesk\Authorization\Permission;
 use SecDesk\Http\Request;
 use SecDesk\Http\Response;
 use SecDesk\Repositories\AuditRepository;
+use SecDesk\Repositories\UserRepository;
+use SecDesk\Support\PageWindow;
 use SecDesk\Services\Translator;
 use SecDesk\Services\View;
 
@@ -22,6 +24,7 @@ final class AuditController
         private readonly AuthManager $auth,
         private readonly View $view,
         private readonly Translator $translator,
+        private readonly UserRepository $users,
     ) {
     }
 
@@ -33,8 +36,18 @@ final class AuditController
         }
         $this->gate->denyUnless($user, Permission::ADMIN_AUDIT_READ);
 
+        $query = $request->query();
+        if (!isset($query['per_page'])) {
+            $preferred = (int) ($user['preferred_page_size'] ?? 0);
+            if (in_array($preferred, PageWindow::SIZES, true)) {
+                $query['per_page'] = $preferred;
+            }
+        } else {
+            $this->users->setPreferredPageSize((int) $user['id'], PageWindow::size($query['per_page']));
+        }
         return Response::html($this->view->render('admin/audit', [
-            'entries' => $this->audit->latest(200),
+            'pageData' => $this->audit->page($query),
+            'pageQuery' => $query,
             'authUser' => $user,
             'theme' => \SecDesk\Support\Theme::normalize($_SESSION['theme'] ?? null),
             'locale' => $this->translator->locale(),
